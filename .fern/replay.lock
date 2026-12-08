@@ -48,27 +48,35 @@ generations:
     cli_version: unknown
     generator_versions:
       fernapi/fern-go-sdk: 1.70.16
-current_generation: 01c5c468a82f30278d62d186e82a1ec2759e920d
+  - commit_sha: e8f7b1b1080ec322ef7073627565d71df7729c9f
+    tree_hash: 92e4943807fa0d99fd62991faf41a56667aa18a5
+    timestamp: 2026-12-08T19:03:42.520Z
+    cli_version: unknown
+    generator_versions:
+      fernapi/fern-go-sdk: 1.70.16
+current_generation: e8f7b1b1080ec322ef7073627565d71df7729c9f
 patches:
   - id: patch-78027956
-    content_hash: sha256:dfe003b3de81d479ab5ef9c0ec0b23f8e5667b8357a19b3004496b97baa492ee
+    content_hash: sha256:063451ab78b71d8c8fc9e9e05c07c2c4a4f468c92fbb3942e6c63e2b02516ce2
     original_commit: 780279565555a9b62c4f2298b6580cf64e30abee
     original_message: Add plain-English SDK blurb before README badges.
     original_author: jordan-extend <jordan@extend.app>
-    base_generation: 01c5c468a82f30278d62d186e82a1ec2759e920d
+    base_generation: e8f7b1b1080ec322ef7073627565d71df7729c9f
     files:
       - README.md
     patch_content: |
       diff --git a/README.md b/README.md
-      index aad9be6..bca861b 100644
+      index 26cda1b..a00a4c4 100644
       --- a/README.md
       +++ b/README.md
-      @@ -1,5 +1,7 @@
+      @@ -1,5 +1,9 @@
        # Extend Go Library
        
       +Official Go SDK for [Extend](https://www.extend.ai) (extend.ai) — the document processing API. Parse, extract, classify, split, and edit PDFs and 35+ file types.
       +
-       [![fern shield](https://img.shields.io/badge/%F0%9F%8C%BF-Built%20with%20Fern-brightgreen)](https://buildwithfern.com?utm_source=github&utm_medium=github&utm_campaign=readme&utm_source=https%3A%2F%2Fgithub.com%2Fextend-hq%2Fextend-go-sdk)
+      +Official Go SDK for [Extend](https://www.extend.ai) (extend.ai) — the document processing API. Parse, extract, classify, split, and edit PDFs and 35+ file types.
+      +
+       [![fern shield](https://img.shields.io/badge/%F0%9F%8C%BF-Built%20with%20Fern-brightgreen)](https://buildwithfern.com?utm_source=github&utm_medium=github&utm_campaign=readme&utm_source=Extendconfig%2FGo)
        
        The Extend Go library provides convenient access to the Extend APIs from Go.
     theirs_snapshot:
@@ -77,7 +85,9 @@ patches:
 
         Official Go SDK for [Extend](https://www.extend.ai) (extend.ai) — the document processing API. Parse, extract, classify, split, and edit PDFs and 35+ file types.
 
-        [![fern shield](https://img.shields.io/badge/%F0%9F%8C%BF-Built%20with%20Fern-brightgreen)](https://buildwithfern.com?utm_source=github&utm_medium=github&utm_campaign=readme&utm_source=https%3A%2F%2Fgithub.com%2Fextend-hq%2Fextend-go-sdk)
+        Official Go SDK for [Extend](https://www.extend.ai) (extend.ai) — the document processing API. Parse, extract, classify, split, and edit PDFs and 35+ file types.
+
+        [![fern shield](https://img.shields.io/badge/%F0%9F%8C%BF-Built%20with%20Fern-brightgreen)](https://buildwithfern.com?utm_source=github&utm_medium=github&utm_campaign=readme&utm_source=Extendconfig%2FGo)
 
         The Extend Go library provides convenient access to the Extend APIs from Go.
 
@@ -103,7 +113,7 @@ patches:
 
         ## Reference
 
-        A full reference for this library is available [here](https://github.com/extend-hq/extend-go-sdk/blob/HEAD/./reference.md).
+        A full reference for this library is available [here](./reference.md).
 
         ## Usage
 
@@ -318,24 +328,26 @@ patches:
         On the other hand, contributions to the README are always very welcome!
     user_owned: true
   - id: patch-af7588b9
-    content_hash: sha256:dfe003b3de81d479ab5ef9c0ec0b23f8e5667b8357a19b3004496b97baa492ee
+    content_hash: sha256:063451ab78b71d8c8fc9e9e05c07c2c4a4f468c92fbb3942e6c63e2b02516ce2
     original_commit: af7588b96daec368808177a677af502afe4ffad1
     original_message: Bump supported file types claim to 35+.
     original_author: jordan-extend <jordan@extend.app>
-    base_generation: 01c5c468a82f30278d62d186e82a1ec2759e920d
+    base_generation: e8f7b1b1080ec322ef7073627565d71df7729c9f
     files:
       - README.md
     patch_content: |
       diff --git a/README.md b/README.md
-      index aad9be6..bca861b 100644
+      index 26cda1b..a00a4c4 100644
       --- a/README.md
       +++ b/README.md
-      @@ -1,5 +1,7 @@
+      @@ -1,5 +1,9 @@
        # Extend Go Library
        
       +Official Go SDK for [Extend](https://www.extend.ai) (extend.ai) — the document processing API. Parse, extract, classify, split, and edit PDFs and 35+ file types.
       +
-       [![fern shield](https://img.shields.io/badge/%F0%9F%8C%BF-Built%20with%20Fern-brightgreen)](https://buildwithfern.com?utm_source=github&utm_medium=github&utm_campaign=readme&utm_source=https%3A%2F%2Fgithub.com%2Fextend-hq%2Fextend-go-sdk)
+      +Official Go SDK for [Extend](https://www.extend.ai) (extend.ai) — the document processing API. Parse, extract, classify, split, and edit PDFs and 35+ file types.
+      +
+       [![fern shield](https://img.shields.io/badge/%F0%9F%8C%BF-Built%20with%20Fern-brightgreen)](https://buildwithfern.com?utm_source=github&utm_medium=github&utm_campaign=readme&utm_source=Extendconfig%2FGo)
        
        The Extend Go library provides convenient access to the Extend APIs from Go.
     theirs_snapshot:
@@ -344,7 +356,9 @@ patches:
 
         Official Go SDK for [Extend](https://www.extend.ai) (extend.ai) — the document processing API. Parse, extract, classify, split, and edit PDFs and 35+ file types.
 
-        [![fern shield](https://img.shields.io/badge/%F0%9F%8C%BF-Built%20with%20Fern-brightgreen)](https://buildwithfern.com?utm_source=github&utm_medium=github&utm_campaign=readme&utm_source=https%3A%2F%2Fgithub.com%2Fextend-hq%2Fextend-go-sdk)
+        Official Go SDK for [Extend](https://www.extend.ai) (extend.ai) — the document processing API. Parse, extract, classify, split, and edit PDFs and 35+ file types.
+
+        [![fern shield](https://img.shields.io/badge/%F0%9F%8C%BF-Built%20with%20Fern-brightgreen)](https://buildwithfern.com?utm_source=github&utm_medium=github&utm_campaign=readme&utm_source=Extendconfig%2FGo)
 
         The Extend Go library provides convenient access to the Extend APIs from Go.
 
@@ -370,7 +384,7 @@ patches:
 
         ## Reference
 
-        A full reference for this library is available [here](https://github.com/extend-hq/extend-go-sdk/blob/HEAD/./reference.md).
+        A full reference for this library is available [here](./reference.md).
 
         ## Usage
 

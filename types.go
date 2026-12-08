@@ -1552,16 +1552,18 @@ func (b BatchRunStatus) Ptr() *BatchRunStatus {
 }
 
 var (
-	blockFieldID            = big.NewInt(1 << 0)
-	blockFieldParentBlockID = big.NewInt(1 << 1)
-	blockFieldType          = big.NewInt(1 << 2)
-	blockFieldContent       = big.NewInt(1 << 3)
-	blockFieldDetails       = big.NewInt(1 << 4)
-	blockFieldMetadata      = big.NewInt(1 << 5)
-	blockFieldPolygon       = big.NewInt(1 << 6)
-	blockFieldBoundingBox   = big.NewInt(1 << 7)
-	blockFieldSource        = big.NewInt(1 << 8)
-	blockFieldChildren      = big.NewInt(1 << 9)
+	blockFieldID                 = big.NewInt(1 << 0)
+	blockFieldParentBlockID      = big.NewInt(1 << 1)
+	blockFieldType               = big.NewInt(1 << 2)
+	blockFieldContent            = big.NewInt(1 << 3)
+	blockFieldDetails            = big.NewInt(1 << 4)
+	blockFieldMetadata           = big.NewInt(1 << 5)
+	blockFieldPolygon            = big.NewInt(1 << 6)
+	blockFieldBoundingBox        = big.NewInt(1 << 7)
+	blockFieldSource             = big.NewInt(1 << 8)
+	blockFieldWordSource         = big.NewInt(1 << 9)
+	blockFieldPresentationSource = big.NewInt(1 << 10)
+	blockFieldChildren           = big.NewInt(1 << 11)
 )
 
 type Block struct {
@@ -1583,6 +1585,8 @@ type Block struct {
 	// * `"formula"` - Mathematical formulas and equations
 	// * `"header"` - Page headers
 	// * `"footer"` - Page footers
+	// * `"watermark"` - Watermarks. Native Word parsing only.
+	// * `"legend"` - Figure and table captions. Native Word parsing only.
 	Type BlockType `json:"type" url:"type"`
 	// The textual content of the block formatted based on the target format.
 	Content string `json:"content" url:"content"`
@@ -1590,12 +1594,16 @@ type Block struct {
 	Details *BlockDetails `json:"details" url:"details"`
 	// Metadata about the block.
 	Metadata *BlockMetadata `json:"metadata" url:"metadata"`
-	// An array of points defining the polygon that bounds the block. Omitted on blocks that carry a `source` anchor.
+	// An array of points defining the polygon that bounds the block. Omitted on blocks that carry a `source`, `wordSource`, or `presentationSource` anchor.
 	Polygon []*BlockPolygonItem `json:"polygon,omitempty" url:"polygon,omitempty"`
-	// A simplified bounding box for the block. Omitted on blocks that carry a `source` anchor.
+	// A simplified bounding box for the block. Omitted on blocks that carry a `source`, `wordSource`, or `presentationSource` anchor.
 	BoundingBox *BoundingBox `json:"boundingBox,omitempty" url:"boundingBox,omitempty"`
 	// The byte range this block came from in the uploaded file, measured in the encoding reported by `output.metadata.sourceEncoding`. Replaces `polygon`/`boundingBox`. Only set for HTML input when `advancedOptions.htmlSourceAnchors` is enabled.
 	Source *BlockSource `json:"source,omitempty" url:"source,omitempty"`
+	// Where this block came from in the uploaded Word file. Replaces `polygon`/`boundingBox`. Only set when the file is parsed natively with `advancedOptions.requireOnlyNative` including `word`.
+	WordSource *WordBlockSource `json:"wordSource,omitempty" url:"wordSource,omitempty"`
+	// Where this block came from in the uploaded PowerPoint file. Replaces `polygon`/`boundingBox`. Only set when the file is parsed natively with `advancedOptions.requireOnlyNative` including `powerpoint`.
+	PresentationSource *PresentationBlockSource `json:"presentationSource,omitempty" url:"presentationSource,omitempty"`
 	// An array of child blocks. For example, a table block may contain table cell blocks as children when `blockOptions.tables.cellBlocksEnabled` is set to true.
 	Children []*Block `json:"children,omitempty" url:"children,omitempty"`
 
@@ -1668,6 +1676,20 @@ func (b *Block) GetSource() *BlockSource {
 		return nil
 	}
 	return b.Source
+}
+
+func (b *Block) GetWordSource() *WordBlockSource {
+	if b == nil {
+		return nil
+	}
+	return b.WordSource
+}
+
+func (b *Block) GetPresentationSource() *PresentationBlockSource {
+	if b == nil {
+		return nil
+	}
+	return b.PresentationSource
 }
 
 func (b *Block) GetChildren() []*Block {
@@ -1758,6 +1780,20 @@ func (b *Block) SetBoundingBox(boundingBox *BoundingBox) {
 func (b *Block) SetSource(source *BlockSource) {
 	b.Source = source
 	b.require(blockFieldSource)
+}
+
+// SetWordSource sets the WordSource field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (b *Block) SetWordSource(wordSource *WordBlockSource) {
+	b.WordSource = wordSource
+	b.require(blockFieldWordSource)
+}
+
+// SetPresentationSource sets the PresentationSource field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (b *Block) SetPresentationSource(presentationSource *PresentationBlockSource) {
+	b.PresentationSource = presentationSource
+	b.require(blockFieldPresentationSource)
 }
 
 // SetChildren sets the Children field and marks it as non-optional;
@@ -1907,7 +1943,7 @@ func (b *BlockDetails) UnmarshalJSON(data []byte) error {
 			return nil
 		}
 	}
-	if internal.MatchesObjectKeys(data, []string{"type", "rowIndex", "columnIndex", "cellReference", "formula", "formatting"}, []string{"type", "rowIndex", "columnIndex"}) {
+	if internal.MatchesObjectKeys(data, []string{"type", "rowIndex", "columnIndex", "rowSpan", "columnSpan", "cellReference", "formula", "formatting"}, []string{"type", "rowIndex", "columnIndex"}) {
 		valueTableCellDetails := new(TableCellDetails)
 		if err := json.Unmarshal(data, &valueTableCellDetails); err == nil {
 			b.typ = "TableCellDetails"
@@ -1915,7 +1951,7 @@ func (b *BlockDetails) UnmarshalJSON(data []byte) error {
 			return nil
 		}
 	}
-	if internal.MatchesObjectKeys(data, []string{"type", "imageUrl", "figureType"}, []string{"type"}) {
+	if internal.MatchesObjectKeys(data, []string{"type", "imageUrl", "previewImageUrl", "figureType", "modelUrl", "modelScene"}, []string{"type"}) {
 		valueFigureDetails := new(FigureDetails)
 		if err := json.Unmarshal(data, &valueFigureDetails); err == nil {
 			b.typ = "FigureDetails"
@@ -2136,7 +2172,7 @@ var blockMetadataNullableFields = map[string]*big.Int{
 
 // Metadata about the block.
 type BlockMetadata struct {
-	// Information about the page this block appears on.
+	// Information about the page this block appears on. Not set on blocks from native Word parsing, which has no pages. On blocks from native PowerPoint parsing, `number` is the 1-based slide number and `width`/`height` are the slide size in pixels at 96 DPI (1280 × 720 for a standard 16:9 slide).
 	Page *BlockMetadataPage `json:"page,omitempty" url:"page,omitempty"`
 	// Spreadsheet sheet metadata. Present for blocks parsed from spreadsheet files, such as Excel workbooks.
 	Sheet *BlockMetadataSheet `json:"sheet,omitempty" url:"sheet,omitempty"`
@@ -2279,7 +2315,7 @@ var (
 	blockMetadataPageFieldHeight = big.NewInt(1 << 2)
 )
 
-// Information about the page this block appears on.
+// Information about the page this block appears on. Not set on blocks from native Word parsing, which has no pages. On blocks from native PowerPoint parsing, `number` is the 1-based slide number and `width`/`height` are the slide size in pixels at 96 DPI (1280 × 720 for a standard 16:9 slide).
 type BlockMetadataPage struct {
 	// The page number where this block appears.
 	Number int `json:"number" url:"number"`
@@ -2737,6 +2773,8 @@ func (b *BlockSource) String() string {
 // * `"formula"` - Mathematical formulas and equations
 // * `"header"` - Page headers
 // * `"footer"` - Page footers
+// * `"watermark"` - Watermarks. Native Word parsing only.
+// * `"legend"` - Figure and table captions. Native Word parsing only.
 type BlockType string
 
 const (
@@ -2753,6 +2791,8 @@ const (
 	BlockTypeFormula        BlockType = "formula"
 	BlockTypeHeader         BlockType = "header"
 	BlockTypeFooter         BlockType = "footer"
+	BlockTypeWatermark      BlockType = "watermark"
+	BlockTypeLegend         BlockType = "legend"
 )
 
 func NewBlockTypeFromString(s string) (BlockType, error) {
@@ -2783,6 +2823,10 @@ func NewBlockTypeFromString(s string) (BlockType, error) {
 		return BlockTypeHeader, nil
 	case "footer":
 		return BlockTypeFooter, nil
+	case "watermark":
+		return BlockTypeWatermark, nil
+	case "legend":
+		return BlockTypeLegend, nil
 	}
 	var t BlockType
 	return "", fmt.Errorf("%s is not a valid %T", s, t)
@@ -5406,10 +5450,13 @@ func (c ClassifyAdvancedOptionsContext) Ptr() *ClassifyAdvancedOptionsContext {
 	return &c
 }
 
-// The base processor to use. Default is classification_standard, which skips parsing when possible.
+// The base processor to use. For classifiers, the recommended options are `"classification_standard"` (default) and `"classification_instant"`, both of which include numerical confidence scores by default and skip parsing when possible. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-standard) for more details.
+//
+// `"classification_performance"` and `"classification_light"` are deprecated legacy processors retained for backward compatibility; use `"classification_standard"` or `"classification_instant"` for new classifiers.
 type ClassifyBaseProcessor string
 
 const (
+	ClassifyBaseProcessorClassificationInstant     ClassifyBaseProcessor = "classification_instant"
 	ClassifyBaseProcessorClassificationStandard    ClassifyBaseProcessor = "classification_standard"
 	ClassifyBaseProcessorClassificationPerformance ClassifyBaseProcessor = "classification_performance"
 	ClassifyBaseProcessorClassificationLight       ClassifyBaseProcessor = "classification_light"
@@ -5417,6 +5464,8 @@ const (
 
 func NewClassifyBaseProcessorFromString(s string) (ClassifyBaseProcessor, error) {
 	switch s {
+	case "classification_instant":
+		return ClassifyBaseProcessorClassificationInstant, nil
 	case "classification_standard":
 		return ClassifyBaseProcessorClassificationStandard, nil
 	case "classification_performance":
@@ -5443,7 +5492,7 @@ var (
 
 type ClassifyConfig struct {
 	BaseProcessor *ClassifyBaseProcessor `json:"baseProcessor,omitempty" url:"baseProcessor,omitempty"`
-	// The version of the `"classification_performance"` or `"classification_light"` processor to use. If not provided, the latest stable version for the selected `baseProcessor` will be used automatically. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-performance) for more details.
+	// The version of the `"classification_standard"` or `"classification_instant"` processor to use. If not provided, the latest stable version for the selected `baseProcessor` will be used automatically. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-standard) for more details.
 	BaseVersion     *string         `json:"baseVersion,omitempty" url:"baseVersion,omitempty"`
 	Classifications Classifications `json:"classifications" url:"classifications"`
 	// Custom rules to guide the classification process in natural language.
@@ -5614,9 +5663,9 @@ type ClassifyOutput struct {
 	ID string `json:"id" url:"id"`
 	// The type of classification
 	Type string `json:"type" url:"type"`
-	// A value between 0 and 1 indicating the model's confidence in the classification, where 1 represents maximum confidence
+	// A value between 0 and 1 indicating the model's confidence in the classification, where 1 represents maximum confidence. Included by default on `classification_instant` and `classification_standard` (>= 1.2.0).
 	Confidence float64 `json:"confidence" url:"confidence"`
-	// Additional insights about the classification decision
+	// Additional insights about the classification decision, when available
 	Insights []*Insight `json:"insights" url:"insights"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
@@ -5753,7 +5802,7 @@ var (
 // For example, you can pass only `classificationRules` without providing `classifications`.
 type ClassifyOverrideConfig struct {
 	BaseProcessor *ClassifyBaseProcessor `json:"baseProcessor,omitempty" url:"baseProcessor,omitempty"`
-	// The version of the `"classification_performance"` or `"classification_light"` processor to use. If not provided, the latest stable version for the selected `baseProcessor` will be used automatically. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-performance) for more details.
+	// The version of the `"classification_standard"` or `"classification_instant"` processor to use. If not provided, the latest stable version for the selected `baseProcessor` will be used automatically. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-standard) for more details.
 	BaseVersion     *string          `json:"baseVersion,omitempty" url:"baseVersion,omitempty"`
 	Classifications *Classifications `json:"classifications,omitempty" url:"classifications,omitempty"`
 	// Custom rules to guide the classification process in natural language.
@@ -16142,10 +16191,10 @@ type ExtractRun struct {
 	ExtractorVersion *ExtractorVersionSummary `json:"extractorVersion,omitempty" url:"extractorVersion,omitempty"`
 	// The file that was processed. `null` for multifile runs (use `files` instead), and `null` when the file could not be accessed or processed (for example, a run that failed during file ingestion).
 	File *FileSummary `json:"file,omitempty" url:"file,omitempty"`
-	// The files that were processed, in the order they were submitted. Only populated for multifile runs (created with `package`).
+	// The files that were processed, in the order they were submitted. Only populated for multifile runs (created with `package`). Each entry carries the `pageRanges` that were applied to that file.
 	//
 	// For single-file runs, this is `null` — use `file` instead.
-	Files []*FileSummary `json:"files,omitempty" url:"files,omitempty"`
+	Files []*MultifileRunFileSummary `json:"files,omitempty" url:"files,omitempty"`
 	// The ID of the parse run that was used for this extract run.
 	//
 	// **Availability:** Present when a parse run was created.
@@ -16272,7 +16321,7 @@ func (e *ExtractRun) GetFile() *FileSummary {
 	return e.File
 }
 
-func (e *ExtractRun) GetFiles() []*FileSummary {
+func (e *ExtractRun) GetFiles() []*MultifileRunFileSummary {
 	if e == nil {
 		return nil
 	}
@@ -16441,7 +16490,7 @@ func (e *ExtractRun) SetFile(file *FileSummary) {
 
 // SetFiles sets the Files field and marks it as non-optional;
 // this prevents an empty or null value for this field from being omitted during serialization.
-func (e *ExtractRun) SetFiles(files []*FileSummary) {
+func (e *ExtractRun) SetFiles(files []*MultifileRunFileSummary) {
 	e.Files = files
 	e.require(extractRunFieldFiles)
 }
@@ -18962,14 +19011,19 @@ func (e *ExtractorVersionSummary) String() string {
 }
 
 var (
-	figureDetailsFieldImageURL   = big.NewInt(1 << 0)
-	figureDetailsFieldFigureType = big.NewInt(1 << 1)
+	figureDetailsFieldImageURL        = big.NewInt(1 << 0)
+	figureDetailsFieldPreviewImageURL = big.NewInt(1 << 1)
+	figureDetailsFieldFigureType      = big.NewInt(1 << 2)
+	figureDetailsFieldModelURL        = big.NewInt(1 << 3)
+	figureDetailsFieldModelScene      = big.NewInt(1 << 4)
 )
 
 // Details for figure blocks
 type FigureDetails struct {
-	// URL to the clipped/segmented figure image. Only set if the option `figureImageClippingEnabled` in the input is `true`, which it is by default.
+	// URL to the clipped/segmented figure image. Only set if the option `figureImageClippingEnabled` in the input is `true`, which it is by default. For native Word and PowerPoint parsing, the image embedded in the source file.
 	ImageURL *string `json:"imageUrl,omitempty" url:"imageUrl,omitempty"`
+	// URL to a rendered preview of the figure, for embedded images that browsers can't display directly, such as EMF or WMF metafiles. Native Word and PowerPoint parsing only.
+	PreviewImageURL *string `json:"previewImageUrl,omitempty" url:"previewImageUrl,omitempty"`
 	// The refined type of figure - only set when figure classification and summarization is enabled. Possible values:
 	//
 	// * `image`: A photographic image
@@ -18977,7 +19031,12 @@ type FigureDetails struct {
 	// * `diagram`: A schematic or diagram
 	// * `logo`: A company or brand logo
 	// * `other`: Any other type of figure
+	// * `model_3d`: A 3D model embedded in a Word document. Native Word parsing only; set regardless of figure classification.
 	FigureType *FigureDetailsFigureType `json:"figureType,omitempty" url:"figureType,omitempty"`
+	// URL to the 3D model embedded in the source document, as a binary glTF (`.glb`) file. Native Word parsing only; set when `figureType` is `model_3d`, in which case `imageUrl` and `previewImageUrl` are not set.
+	ModelURL *string `json:"modelUrl,omitempty" url:"modelUrl,omitempty"`
+	// How the 3D model is placed in the source document. Native Word parsing only; set when `figureType` is `model_3d`.
+	ModelScene *FigureDetailsModelScene `json:"modelScene,omitempty" url:"modelScene,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
@@ -18994,11 +19053,32 @@ func (f *FigureDetails) GetImageURL() *string {
 	return f.ImageURL
 }
 
+func (f *FigureDetails) GetPreviewImageURL() *string {
+	if f == nil {
+		return nil
+	}
+	return f.PreviewImageURL
+}
+
 func (f *FigureDetails) GetFigureType() *FigureDetailsFigureType {
 	if f == nil {
 		return nil
 	}
 	return f.FigureType
+}
+
+func (f *FigureDetails) GetModelURL() *string {
+	if f == nil {
+		return nil
+	}
+	return f.ModelURL
+}
+
+func (f *FigureDetails) GetModelScene() *FigureDetailsModelScene {
+	if f == nil {
+		return nil
+	}
+	return f.ModelScene
 }
 
 func (f *FigureDetails) Type() string {
@@ -19028,11 +19108,32 @@ func (f *FigureDetails) SetImageURL(imageURL *string) {
 	f.require(figureDetailsFieldImageURL)
 }
 
+// SetPreviewImageURL sets the PreviewImageURL field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (f *FigureDetails) SetPreviewImageURL(previewImageURL *string) {
+	f.PreviewImageURL = previewImageURL
+	f.require(figureDetailsFieldPreviewImageURL)
+}
+
 // SetFigureType sets the FigureType field and marks it as non-optional;
 // this prevents an empty or null value for this field from being omitted during serialization.
 func (f *FigureDetails) SetFigureType(figureType *FigureDetailsFigureType) {
 	f.FigureType = figureType
 	f.require(figureDetailsFieldFigureType)
+}
+
+// SetModelURL sets the ModelURL field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (f *FigureDetails) SetModelURL(modelURL *string) {
+	f.ModelURL = modelURL
+	f.require(figureDetailsFieldModelURL)
+}
+
+// SetModelScene sets the ModelScene field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (f *FigureDetails) SetModelScene(modelScene *FigureDetailsModelScene) {
+	f.ModelScene = modelScene
+	f.require(figureDetailsFieldModelScene)
 }
 
 func (f *FigureDetails) UnmarshalJSON(data []byte) error {
@@ -19095,6 +19196,7 @@ func (f *FigureDetails) String() string {
 // * `diagram`: A schematic or diagram
 // * `logo`: A company or brand logo
 // * `other`: Any other type of figure
+// * `model_3d`: A 3D model embedded in a Word document. Native Word parsing only; set regardless of figure classification.
 type FigureDetailsFigureType string
 
 const (
@@ -19103,6 +19205,7 @@ const (
 	FigureDetailsFigureTypeImage   FigureDetailsFigureType = "image"
 	FigureDetailsFigureTypeDiagram FigureDetailsFigureType = "diagram"
 	FigureDetailsFigureTypeLogo    FigureDetailsFigureType = "logo"
+	FigureDetailsFigureTypeModel3D FigureDetailsFigureType = "model_3d"
 )
 
 func NewFigureDetailsFigureTypeFromString(s string) (FigureDetailsFigureType, error) {
@@ -19117,6 +19220,8 @@ func NewFigureDetailsFigureTypeFromString(s string) (FigureDetailsFigureType, er
 		return FigureDetailsFigureTypeDiagram, nil
 	case "logo":
 		return FigureDetailsFigureTypeLogo, nil
+	case "model_3d":
+		return FigureDetailsFigureTypeModel3D, nil
 	}
 	var t FigureDetailsFigureType
 	return "", fmt.Errorf("%s is not a valid %T", s, t)
@@ -19124,6 +19229,128 @@ func NewFigureDetailsFigureTypeFromString(s string) (FigureDetailsFigureType, er
 
 func (f FigureDetailsFigureType) Ptr() *FigureDetailsFigureType {
 	return &f
+}
+
+var (
+	figureDetailsModelSceneFieldSourceXML = big.NewInt(1 << 0)
+	figureDetailsModelSceneFieldWidth     = big.NewInt(1 << 1)
+	figureDetailsModelSceneFieldHeight    = big.NewInt(1 << 2)
+)
+
+// How the 3D model is placed in the source document. Native Word parsing only; set when `figureType` is `model_3d`.
+type FigureDetailsModelScene struct {
+	// The model's scene XML from the source document.
+	SourceXML string `json:"sourceXml" url:"sourceXml"`
+	// The model's width as laid out in the source document.
+	Width *float64 `json:"width,omitempty" url:"width,omitempty"`
+	// The model's height as laid out in the source document.
+	Height *float64 `json:"height,omitempty" url:"height,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (f *FigureDetailsModelScene) GetSourceXML() string {
+	if f == nil {
+		return ""
+	}
+	return f.SourceXML
+}
+
+func (f *FigureDetailsModelScene) GetWidth() *float64 {
+	if f == nil {
+		return nil
+	}
+	return f.Width
+}
+
+func (f *FigureDetailsModelScene) GetHeight() *float64 {
+	if f == nil {
+		return nil
+	}
+	return f.Height
+}
+
+func (f *FigureDetailsModelScene) GetExtraProperties() map[string]interface{} {
+	if f == nil {
+		return nil
+	}
+	return f.extraProperties
+}
+
+func (f *FigureDetailsModelScene) require(field *big.Int) {
+	next := new(big.Int)
+	if f.explicitFields != nil {
+		next.Set(f.explicitFields)
+	}
+	next.Or(next, field)
+	f.explicitFields = next
+}
+
+// SetSourceXML sets the SourceXML field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (f *FigureDetailsModelScene) SetSourceXML(sourceXML string) {
+	f.SourceXML = sourceXML
+	f.require(figureDetailsModelSceneFieldSourceXML)
+}
+
+// SetWidth sets the Width field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (f *FigureDetailsModelScene) SetWidth(width *float64) {
+	f.Width = width
+	f.require(figureDetailsModelSceneFieldWidth)
+}
+
+// SetHeight sets the Height field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (f *FigureDetailsModelScene) SetHeight(height *float64) {
+	f.Height = height
+	f.require(figureDetailsModelSceneFieldHeight)
+}
+
+func (f *FigureDetailsModelScene) UnmarshalJSON(data []byte) error {
+	type unmarshaler FigureDetailsModelScene
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*f = FigureDetailsModelScene(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *f)
+	if err != nil {
+		return err
+	}
+	f.extraProperties = extraProperties
+	f.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (f *FigureDetailsModelScene) MarshalJSON() ([]byte, error) {
+	type embed FigureDetailsModelScene
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*f),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, f.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (f *FigureDetailsModelScene) String() string {
+	if f == nil {
+		return "<nil>"
+	}
+	if len(f.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(f.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(f); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", f)
 }
 
 var (
@@ -22641,9 +22868,9 @@ var (
 )
 
 type LegacyClassificationConfig struct {
-	// The base processor to use. For classifiers, this must be either `"classification_performance"` or `"classification_light"`. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-performance) for more details.
+	// The base processor to use. `"classification_standard"` and `"classification_instant"` are the recommended options; `"classification_performance"` and `"classification_light"` are legacy processors retained for backward compatibility. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-standard) for more details.
 	BaseProcessor *LegacyClassificationConfigBaseProcessor `json:"baseProcessor,omitempty" url:"baseProcessor,omitempty"`
-	// The version of the `"classification_performance"` or `"classification_light"` processor to use. If this is provided, the `baseProcessor` must also be provided. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-performance) for more details.
+	// The version of the selected classification processor to use. If this is provided, the `baseProcessor` must also be provided. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-standard) for more details.
 	BaseVersion *string `json:"baseVersion,omitempty" url:"baseVersion,omitempty"`
 	// Array of possible classifications for the document.
 	Classifications []*LegacyClassification `json:"classifications" url:"classifications"`
@@ -22803,16 +23030,22 @@ func (l *LegacyClassificationConfig) String() string {
 	return fmt.Sprintf("%#v", l)
 }
 
-// The base processor to use. For classifiers, this must be either `"classification_performance"` or `"classification_light"`. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-performance) for more details.
+// The base processor to use. `"classification_standard"` and `"classification_instant"` are the recommended options; `"classification_performance"` and `"classification_light"` are legacy processors retained for backward compatibility. See [Classification Changelog](https://docs.extend.ai/2026-02-09/model-versioning/classification/classification-standard) for more details.
 type LegacyClassificationConfigBaseProcessor string
 
 const (
+	LegacyClassificationConfigBaseProcessorClassificationInstant     LegacyClassificationConfigBaseProcessor = "classification_instant"
+	LegacyClassificationConfigBaseProcessorClassificationStandard    LegacyClassificationConfigBaseProcessor = "classification_standard"
 	LegacyClassificationConfigBaseProcessorClassificationPerformance LegacyClassificationConfigBaseProcessor = "classification_performance"
 	LegacyClassificationConfigBaseProcessorClassificationLight       LegacyClassificationConfigBaseProcessor = "classification_light"
 )
 
 func NewLegacyClassificationConfigBaseProcessorFromString(s string) (LegacyClassificationConfigBaseProcessor, error) {
 	switch s {
+	case "classification_instant":
+		return LegacyClassificationConfigBaseProcessorClassificationInstant, nil
+	case "classification_standard":
+		return LegacyClassificationConfigBaseProcessorClassificationStandard, nil
 	case "classification_performance":
 		return LegacyClassificationConfigBaseProcessorClassificationPerformance, nil
 	case "classification_light":
@@ -26118,7 +26351,7 @@ var (
 //
 // Exactly one of `file` or `package` must be provided on a request — they are mutually exclusive.
 type MultiFileRunPackage struct {
-	// The files to extract from. Each entry can be a URL or an existing Extend file ID.
+	// The files to extract from. Each entry can be a URL or an existing Extend file ID, and may carry its own `pageRanges`.
 	Files []*MultiFileRunPackageFilesItem `json:"files" url:"files"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
@@ -26201,97 +26434,615 @@ func (m *MultiFileRunPackage) String() string {
 }
 
 type MultiFileRunPackageFilesItem struct {
-	FileFromURL *FileFromURL
-	FileFromID  *FileFromID
+	MultifileFileFromURL *MultifileFileFromURL
+	MultifileFileFromID  *MultifileFileFromID
 
 	typ string
 }
 
-func (m *MultiFileRunPackageFilesItem) GetFileFromURL() *FileFromURL {
+func (m *MultiFileRunPackageFilesItem) GetMultifileFileFromURL() *MultifileFileFromURL {
 	if m == nil {
 		return nil
 	}
-	return m.FileFromURL
+	return m.MultifileFileFromURL
 }
 
-func (m *MultiFileRunPackageFilesItem) GetFileFromID() *FileFromID {
+func (m *MultiFileRunPackageFilesItem) GetMultifileFileFromID() *MultifileFileFromID {
 	if m == nil {
 		return nil
 	}
-	return m.FileFromID
+	return m.MultifileFileFromID
 }
 
 func (m *MultiFileRunPackageFilesItem) UnmarshalJSON(data []byte) error {
-	if internal.MatchesObjectKeys(data, []string{"url", "name", "settings"}, []string{"url"}) {
-		valueFileFromURL := new(FileFromURL)
-		if err := json.Unmarshal(data, &valueFileFromURL); err == nil {
-			m.typ = "FileFromURL"
-			m.FileFromURL = valueFileFromURL
+	if internal.MatchesObjectKeys(data, []string{"url", "name", "settings", "pageRanges"}, []string{"url"}) {
+		valueMultifileFileFromURL := new(MultifileFileFromURL)
+		if err := json.Unmarshal(data, &valueMultifileFileFromURL); err == nil {
+			m.typ = "MultifileFileFromURL"
+			m.MultifileFileFromURL = valueMultifileFileFromURL
 			return nil
 		}
 	}
-	if internal.MatchesObjectKeys(data, []string{"id"}, []string{"id"}) {
-		valueFileFromID := new(FileFromID)
-		if err := json.Unmarshal(data, &valueFileFromID); err == nil {
-			m.typ = "FileFromID"
-			m.FileFromID = valueFileFromID
+	if internal.MatchesObjectKeys(data, []string{"id", "pageRanges"}, []string{"id"}) {
+		valueMultifileFileFromID := new(MultifileFileFromID)
+		if err := json.Unmarshal(data, &valueMultifileFileFromID); err == nil {
+			m.typ = "MultifileFileFromID"
+			m.MultifileFileFromID = valueMultifileFileFromID
 			return nil
 		}
 	}
 	if internal.HasObjectKeys(data, []string{"url"}) {
-		valueFileFromURL := new(FileFromURL)
-		if err := json.Unmarshal(data, &valueFileFromURL); err == nil {
-			m.typ = "FileFromURL"
-			m.FileFromURL = valueFileFromURL
+		valueMultifileFileFromURL := new(MultifileFileFromURL)
+		if err := json.Unmarshal(data, &valueMultifileFileFromURL); err == nil {
+			m.typ = "MultifileFileFromURL"
+			m.MultifileFileFromURL = valueMultifileFileFromURL
 			return nil
 		}
 	}
 	if internal.HasObjectKeys(data, []string{"id"}) {
-		valueFileFromID := new(FileFromID)
-		if err := json.Unmarshal(data, &valueFileFromID); err == nil {
-			m.typ = "FileFromID"
-			m.FileFromID = valueFileFromID
+		valueMultifileFileFromID := new(MultifileFileFromID)
+		if err := json.Unmarshal(data, &valueMultifileFileFromID); err == nil {
+			m.typ = "MultifileFileFromID"
+			m.MultifileFileFromID = valueMultifileFileFromID
 			return nil
 		}
 	}
-	valueFileFromURL := new(FileFromURL)
-	if err := json.Unmarshal(data, &valueFileFromURL); err == nil {
-		m.typ = "FileFromURL"
-		m.FileFromURL = valueFileFromURL
+	valueMultifileFileFromURL := new(MultifileFileFromURL)
+	if err := json.Unmarshal(data, &valueMultifileFileFromURL); err == nil {
+		m.typ = "MultifileFileFromURL"
+		m.MultifileFileFromURL = valueMultifileFileFromURL
 		return nil
 	}
-	valueFileFromID := new(FileFromID)
-	if err := json.Unmarshal(data, &valueFileFromID); err == nil {
-		m.typ = "FileFromID"
-		m.FileFromID = valueFileFromID
+	valueMultifileFileFromID := new(MultifileFileFromID)
+	if err := json.Unmarshal(data, &valueMultifileFileFromID); err == nil {
+		m.typ = "MultifileFileFromID"
+		m.MultifileFileFromID = valueMultifileFileFromID
 		return nil
 	}
 	return fmt.Errorf("%s cannot be deserialized as a %T", data, m)
 }
 
 func (m MultiFileRunPackageFilesItem) MarshalJSON() ([]byte, error) {
-	if m.typ == "FileFromURL" || m.FileFromURL != nil {
-		return json.Marshal(m.FileFromURL)
+	if m.typ == "MultifileFileFromURL" || m.MultifileFileFromURL != nil {
+		return json.Marshal(m.MultifileFileFromURL)
 	}
-	if m.typ == "FileFromID" || m.FileFromID != nil {
-		return json.Marshal(m.FileFromID)
+	if m.typ == "MultifileFileFromID" || m.MultifileFileFromID != nil {
+		return json.Marshal(m.MultifileFileFromID)
 	}
 	return nil, fmt.Errorf("type %T does not include a non-empty union type", m)
 }
 
 type MultiFileRunPackageFilesItemVisitor interface {
-	VisitFileFromURL(*FileFromURL) error
-	VisitFileFromID(*FileFromID) error
+	VisitMultifileFileFromURL(*MultifileFileFromURL) error
+	VisitMultifileFileFromID(*MultifileFileFromID) error
 }
 
 func (m *MultiFileRunPackageFilesItem) Accept(visitor MultiFileRunPackageFilesItemVisitor) error {
-	if m.typ == "FileFromURL" || m.FileFromURL != nil {
-		return visitor.VisitFileFromURL(m.FileFromURL)
+	if m.typ == "MultifileFileFromURL" || m.MultifileFileFromURL != nil {
+		return visitor.VisitMultifileFileFromURL(m.MultifileFileFromURL)
 	}
-	if m.typ == "FileFromID" || m.FileFromID != nil {
-		return visitor.VisitFileFromID(m.FileFromID)
+	if m.typ == "MultifileFileFromID" || m.MultifileFileFromID != nil {
+		return visitor.VisitMultifileFileFromID(m.MultifileFileFromID)
 	}
 	return fmt.Errorf("type %T does not include a non-empty union type", m)
+}
+
+var (
+	multifileFileFromIDFieldID         = big.NewInt(1 << 0)
+	multifileFileFromIDFieldPageRanges = big.NewInt(1 << 1)
+)
+
+// A file in a multifile package, provided as an Extend file ID, with optional page ranges that apply to this file alone.
+type MultifileFileFromID struct {
+	// An Extend file ID.
+	//
+	// Example: `"file_xK9mLPqRtN3vS8wF5hB2cQ"`
+	ID string `json:"id" url:"id"`
+	// Limit extraction of this file to the given pages. Applies to this file only and replaces the extractor's `advancedOptions.pageRanges` for it; files that omit `pageRanges` fall back to the extractor's ranges.
+	//
+	// At most 100 ranges per file. See [Page Ranges](https://docs.extend.ai/2026-02-09/page-ranges).
+	PageRanges *PageRanges `json:"pageRanges,omitempty" url:"pageRanges,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (m *MultifileFileFromID) GetID() string {
+	if m == nil {
+		return ""
+	}
+	return m.ID
+}
+
+func (m *MultifileFileFromID) GetPageRanges() *PageRanges {
+	if m == nil {
+		return nil
+	}
+	return m.PageRanges
+}
+
+func (m *MultifileFileFromID) GetExtraProperties() map[string]interface{} {
+	if m == nil {
+		return nil
+	}
+	return m.extraProperties
+}
+
+func (m *MultifileFileFromID) require(field *big.Int) {
+	next := new(big.Int)
+	if m.explicitFields != nil {
+		next.Set(m.explicitFields)
+	}
+	next.Or(next, field)
+	m.explicitFields = next
+}
+
+// SetID sets the ID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileFileFromID) SetID(id string) {
+	m.ID = id
+	m.require(multifileFileFromIDFieldID)
+}
+
+// SetPageRanges sets the PageRanges field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileFileFromID) SetPageRanges(pageRanges *PageRanges) {
+	m.PageRanges = pageRanges
+	m.require(multifileFileFromIDFieldPageRanges)
+}
+
+func (m *MultifileFileFromID) UnmarshalJSON(data []byte) error {
+	type unmarshaler MultifileFileFromID
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*m = MultifileFileFromID(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *m)
+	if err != nil {
+		return err
+	}
+	m.extraProperties = extraProperties
+	m.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (m *MultifileFileFromID) MarshalJSON() ([]byte, error) {
+	type embed MultifileFileFromID
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*m),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, m.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (m *MultifileFileFromID) String() string {
+	if m == nil {
+		return "<nil>"
+	}
+	if len(m.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(m.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(m); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", m)
+}
+
+var (
+	multifileFileFromURLFieldURL        = big.NewInt(1 << 0)
+	multifileFileFromURLFieldName       = big.NewInt(1 << 1)
+	multifileFileFromURLFieldSettings   = big.NewInt(1 << 2)
+	multifileFileFromURLFieldPageRanges = big.NewInt(1 << 3)
+)
+
+// A file in a multifile package, provided as a URL, with optional page ranges that apply to this file alone.
+type MultifileFileFromURL struct {
+	// A URL to download the file. For production use cases, we recommend using presigned URLs with a 5-15 minute expiration time.
+	//
+	// Supported file types can be found [here](https://docs.extend.ai/2026-02-09/general/supported-file-types).
+	URL string `json:"url" url:"url"`
+	// The name of the file. If not set, the file name is taken from the URL.
+	Name *string `json:"name,omitempty" url:"name,omitempty"`
+	// Optional settings for the file, such as a password for password-protected PDFs.
+	Settings *FileFromURLSettings `json:"settings,omitempty" url:"settings,omitempty"`
+	// Limit extraction of this file to the given pages. Applies to this file only and replaces the extractor's `advancedOptions.pageRanges` for it; files that omit `pageRanges` fall back to the extractor's ranges.
+	//
+	// At most 100 ranges per file. See [Page Ranges](https://docs.extend.ai/2026-02-09/page-ranges).
+	PageRanges *PageRanges `json:"pageRanges,omitempty" url:"pageRanges,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (m *MultifileFileFromURL) GetURL() string {
+	if m == nil {
+		return ""
+	}
+	return m.URL
+}
+
+func (m *MultifileFileFromURL) GetName() *string {
+	if m == nil {
+		return nil
+	}
+	return m.Name
+}
+
+func (m *MultifileFileFromURL) GetSettings() *FileFromURLSettings {
+	if m == nil {
+		return nil
+	}
+	return m.Settings
+}
+
+func (m *MultifileFileFromURL) GetPageRanges() *PageRanges {
+	if m == nil {
+		return nil
+	}
+	return m.PageRanges
+}
+
+func (m *MultifileFileFromURL) GetExtraProperties() map[string]interface{} {
+	if m == nil {
+		return nil
+	}
+	return m.extraProperties
+}
+
+func (m *MultifileFileFromURL) require(field *big.Int) {
+	next := new(big.Int)
+	if m.explicitFields != nil {
+		next.Set(m.explicitFields)
+	}
+	next.Or(next, field)
+	m.explicitFields = next
+}
+
+// SetURL sets the URL field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileFileFromURL) SetURL(url string) {
+	m.URL = url
+	m.require(multifileFileFromURLFieldURL)
+}
+
+// SetName sets the Name field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileFileFromURL) SetName(name *string) {
+	m.Name = name
+	m.require(multifileFileFromURLFieldName)
+}
+
+// SetSettings sets the Settings field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileFileFromURL) SetSettings(settings *FileFromURLSettings) {
+	m.Settings = settings
+	m.require(multifileFileFromURLFieldSettings)
+}
+
+// SetPageRanges sets the PageRanges field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileFileFromURL) SetPageRanges(pageRanges *PageRanges) {
+	m.PageRanges = pageRanges
+	m.require(multifileFileFromURLFieldPageRanges)
+}
+
+func (m *MultifileFileFromURL) UnmarshalJSON(data []byte) error {
+	type unmarshaler MultifileFileFromURL
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*m = MultifileFileFromURL(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *m)
+	if err != nil {
+		return err
+	}
+	m.extraProperties = extraProperties
+	m.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (m *MultifileFileFromURL) MarshalJSON() ([]byte, error) {
+	type embed MultifileFileFromURL
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*m),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, m.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (m *MultifileFileFromURL) String() string {
+	if m == nil {
+		return "<nil>"
+	}
+	if len(m.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(m.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(m); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", m)
+}
+
+var (
+	multifileRunFileSummaryFieldID            = big.NewInt(1 << 0)
+	multifileRunFileSummaryFieldName          = big.NewInt(1 << 1)
+	multifileRunFileSummaryFieldType          = big.NewInt(1 << 2)
+	multifileRunFileSummaryFieldParentFileID  = big.NewInt(1 << 3)
+	multifileRunFileSummaryFieldMetadata      = big.NewInt(1 << 4)
+	multifileRunFileSummaryFieldDataRetention = big.NewInt(1 << 5)
+	multifileRunFileSummaryFieldCreatedAt     = big.NewInt(1 << 6)
+	multifileRunFileSummaryFieldUpdatedAt     = big.NewInt(1 << 7)
+	multifileRunFileSummaryFieldPageRanges    = big.NewInt(1 << 8)
+)
+
+// multifileRunFileSummaryNullableFields maps the wire names of MultifileRunFileSummary's nullable fields (required or optional) to their field bits.
+var multifileRunFileSummaryNullableFields = map[string]*big.Int{
+	"type":         multifileRunFileSummaryFieldType,
+	"parentFileId": multifileRunFileSummaryFieldParentFileID,
+	"pageRanges":   multifileRunFileSummaryFieldPageRanges,
+}
+
+// An input file of a multifile run, with the per-file page ranges it was submitted with.
+type MultifileRunFileSummary struct {
+	// ID for the file.
+	//
+	// Example: `"file_xK9mLPqRtN3vS8wF5hB2cQ"`
+	ID string `json:"id" url:"id"`
+	// The name of the file
+	//
+	// Example: `"Invoices.pdf"`
+	Name string `json:"name" url:"name"`
+	// The type of the file.
+	//
+	// **Availability:** Present when the file type could be determined.
+	Type *FileType `json:"type,omitempty" url:"type,omitempty"`
+	// ID of the parent file.
+	//
+	// **Availability:** Present for files created via a Splitter in a workflow.
+	ParentFileID  *string             `json:"parentFileId,omitempty" url:"parentFileId,omitempty"`
+	Metadata      *FileMetadata       `json:"metadata" url:"metadata"`
+	DataRetention *DataRetentionState `json:"dataRetention,omitempty" url:"dataRetention,omitempty"`
+	CreatedAt     CreatedAt           `json:"createdAt" url:"createdAt"`
+	UpdatedAt     UpdatedAt           `json:"updatedAt" url:"updatedAt"`
+	// The page ranges submitted for this file on the request, or `null` when the file did not specify its own ranges — in which case the extractor's `advancedOptions.pageRanges` applied to it instead.
+	PageRanges *PageRanges `json:"pageRanges,omitempty" url:"pageRanges,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+	object         string
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (m *MultifileRunFileSummary) GetID() string {
+	if m == nil {
+		return ""
+	}
+	return m.ID
+}
+
+func (m *MultifileRunFileSummary) GetName() string {
+	if m == nil {
+		return ""
+	}
+	return m.Name
+}
+
+func (m *MultifileRunFileSummary) GetType() *FileType {
+	if m == nil {
+		return nil
+	}
+	return m.Type
+}
+
+func (m *MultifileRunFileSummary) GetParentFileID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.ParentFileID
+}
+
+func (m *MultifileRunFileSummary) GetMetadata() *FileMetadata {
+	if m == nil {
+		return nil
+	}
+	return m.Metadata
+}
+
+func (m *MultifileRunFileSummary) GetDataRetention() *DataRetentionState {
+	if m == nil {
+		return nil
+	}
+	return m.DataRetention
+}
+
+func (m *MultifileRunFileSummary) GetCreatedAt() CreatedAt {
+	if m == nil {
+		return time.Time{}
+	}
+	return m.CreatedAt
+}
+
+func (m *MultifileRunFileSummary) GetUpdatedAt() UpdatedAt {
+	if m == nil {
+		return time.Time{}
+	}
+	return m.UpdatedAt
+}
+
+func (m *MultifileRunFileSummary) GetPageRanges() *PageRanges {
+	if m == nil {
+		return nil
+	}
+	return m.PageRanges
+}
+
+func (m *MultifileRunFileSummary) Object() string {
+	return m.object
+}
+
+func (m *MultifileRunFileSummary) GetExtraProperties() map[string]interface{} {
+	if m == nil {
+		return nil
+	}
+	return m.extraProperties
+}
+
+func (m *MultifileRunFileSummary) require(field *big.Int) {
+	next := new(big.Int)
+	if m.explicitFields != nil {
+		next.Set(m.explicitFields)
+	}
+	next.Or(next, field)
+	m.explicitFields = next
+}
+
+// SetID sets the ID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetID(id string) {
+	m.ID = id
+	m.require(multifileRunFileSummaryFieldID)
+}
+
+// SetName sets the Name field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetName(name string) {
+	m.Name = name
+	m.require(multifileRunFileSummaryFieldName)
+}
+
+// SetType sets the Type field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetType(type_ *FileType) {
+	m.Type = type_
+	m.require(multifileRunFileSummaryFieldType)
+}
+
+// SetParentFileID sets the ParentFileID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetParentFileID(parentFileID *string) {
+	m.ParentFileID = parentFileID
+	m.require(multifileRunFileSummaryFieldParentFileID)
+}
+
+// SetMetadata sets the Metadata field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetMetadata(metadata *FileMetadata) {
+	m.Metadata = metadata
+	m.require(multifileRunFileSummaryFieldMetadata)
+}
+
+// SetDataRetention sets the DataRetention field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetDataRetention(dataRetention *DataRetentionState) {
+	m.DataRetention = dataRetention
+	m.require(multifileRunFileSummaryFieldDataRetention)
+}
+
+// SetCreatedAt sets the CreatedAt field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetCreatedAt(createdAt CreatedAt) {
+	m.CreatedAt = createdAt
+	m.require(multifileRunFileSummaryFieldCreatedAt)
+}
+
+// SetUpdatedAt sets the UpdatedAt field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetUpdatedAt(updatedAt UpdatedAt) {
+	m.UpdatedAt = updatedAt
+	m.require(multifileRunFileSummaryFieldUpdatedAt)
+}
+
+// SetPageRanges sets the PageRanges field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (m *MultifileRunFileSummary) SetPageRanges(pageRanges *PageRanges) {
+	m.PageRanges = pageRanges
+	m.require(multifileRunFileSummaryFieldPageRanges)
+}
+
+func (m *MultifileRunFileSummary) UnmarshalJSON(data []byte) error {
+	type embed MultifileRunFileSummary
+	var unmarshaler = struct {
+		embed
+		CreatedAt *internal.DateTime `json:"createdAt"`
+		UpdatedAt *internal.DateTime `json:"updatedAt"`
+		Object    string             `json:"object"`
+	}{
+		embed: embed(*m),
+	}
+	if err := json.Unmarshal(data, &unmarshaler); err != nil {
+		return err
+	}
+	*m = MultifileRunFileSummary(unmarshaler.embed)
+	m.CreatedAt = unmarshaler.CreatedAt.Time()
+	m.UpdatedAt = unmarshaler.UpdatedAt.Time()
+	if unmarshaler.Object != "file" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", m, "file", unmarshaler.Object)
+	}
+	m.object = unmarshaler.Object
+	extraProperties, err := internal.ExtractExtraProperties(data, *m, "object")
+	if err != nil {
+		return err
+	}
+	m.extraProperties = extraProperties
+	presentFields, err := internal.ExplicitFieldsFromJSON(data, multifileRunFileSummaryNullableFields)
+	if err != nil {
+		return err
+	}
+	if presentFields != nil {
+		m.require(presentFields)
+	}
+	m.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (m *MultifileRunFileSummary) MarshalJSON() ([]byte, error) {
+	type embed MultifileRunFileSummary
+	var marshaler = struct {
+		embed
+		CreatedAt *internal.DateTime `json:"createdAt"`
+		UpdatedAt *internal.DateTime `json:"updatedAt"`
+		Object    string             `json:"object"`
+	}{
+		embed:     embed(*m),
+		CreatedAt: internal.NewDateTime(m.CreatedAt),
+		UpdatedAt: internal.NewDateTime(m.UpdatedAt),
+		Object:    "file",
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, m.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (m *MultifileRunFileSummary) String() string {
+	if m == nil {
+		return "<nil>"
+	}
+	if len(m.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(m.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(m); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", m)
 }
 
 // The token used to fetch the page of results from a previous request. We use cursor based pagination and will return a `nextPageToken` in the response if there are more results.
@@ -26571,6 +27322,7 @@ var (
 	parseConfigFieldEngineVersion    = big.NewInt(1 << 3)
 	parseConfigFieldBlockOptions     = big.NewInt(1 << 4)
 	parseConfigFieldAdvancedOptions  = big.NewInt(1 << 5)
+	parseConfigFieldUseCache         = big.NewInt(1 << 6)
 )
 
 // Configuration options for the parsing process. Defaults depend on the selected parser engine and version.
@@ -26601,6 +27353,18 @@ type ParseConfig struct {
 	// Options for controlling how different block types are processed.
 	BlockOptions    *ParseConfigBlockOptions    `json:"blockOptions,omitempty" url:"blockOptions,omitempty"`
 	AdvancedOptions *ParseConfigAdvancedOptions `json:"advancedOptions,omitempty" url:"advancedOptions,omitempty"`
+	// Opt in to parsed output caching for direct and batch parse runs. Set to true on both
+	// the initial and subsequent requests to reuse completed output for identical document
+	// content and effective parsing settings in the same organization, workspace, and environment.
+	// A cache hit creates a new run with `cacheHit: true` and zero parsing credits.
+	// A miss falls back to normal parsing and billing. Omit or set to false to bypass the cache.
+	//
+	// Entries are eligible for reuse for up to seven days, or the applicable retention period
+	// if shorter. Zero data retention disables caching. This option does not enable caching
+	// for parsing inside other processors or workflows.
+	//
+	// See [Parsed Output Caching](https://docs.extend.ai/parsing/caching) for matching rules and SDK examples.
+	UseCache *bool `json:"useCache,omitempty" url:"useCache,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
@@ -26649,6 +27413,13 @@ func (p *ParseConfig) GetAdvancedOptions() *ParseConfigAdvancedOptions {
 		return nil
 	}
 	return p.AdvancedOptions
+}
+
+func (p *ParseConfig) GetUseCache() *bool {
+	if p == nil {
+		return nil
+	}
+	return p.UseCache
 }
 
 func (p *ParseConfig) GetExtraProperties() map[string]interface{} {
@@ -26709,6 +27480,13 @@ func (p *ParseConfig) SetAdvancedOptions(advancedOptions *ParseConfigAdvancedOpt
 	p.require(parseConfigFieldAdvancedOptions)
 }
 
+// SetUseCache sets the UseCache field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *ParseConfig) SetUseCache(useCache *bool) {
+	p.UseCache = useCache
+	p.require(parseConfigFieldUseCache)
+}
+
 func (p *ParseConfig) UnmarshalJSON(data []byte) error {
 	type unmarshaler ParseConfig
 	var value unmarshaler
@@ -26765,11 +27543,12 @@ var (
 	parseConfigAdvancedOptionsFieldEmbedOcrInPdf              = big.NewInt(1 << 10)
 	parseConfigAdvancedOptionsFieldReturnOcr                  = big.NewInt(1 << 11)
 	parseConfigAdvancedOptionsFieldAlwaysConvertToPdf         = big.NewInt(1 << 12)
-	parseConfigAdvancedOptionsFieldHTMLSourceAnchors          = big.NewInt(1 << 13)
-	parseConfigAdvancedOptionsFieldReturnSourceNodes          = big.NewInt(1 << 14)
-	parseConfigAdvancedOptionsFieldEnrichmentFormat           = big.NewInt(1 << 15)
-	parseConfigAdvancedOptionsFieldImageConversionQuality     = big.NewInt(1 << 16)
-	parseConfigAdvancedOptionsFieldFormattingDetection        = big.NewInt(1 << 17)
+	parseConfigAdvancedOptionsFieldRequireOnlyNative          = big.NewInt(1 << 13)
+	parseConfigAdvancedOptionsFieldHTMLSourceAnchors          = big.NewInt(1 << 14)
+	parseConfigAdvancedOptionsFieldReturnSourceNodes          = big.NewInt(1 << 15)
+	parseConfigAdvancedOptionsFieldEnrichmentFormat           = big.NewInt(1 << 16)
+	parseConfigAdvancedOptionsFieldImageConversionQuality     = big.NewInt(1 << 17)
+	parseConfigAdvancedOptionsFieldFormattingDetection        = big.NewInt(1 << 18)
 )
 
 type ParseConfigAdvancedOptions struct {
@@ -26810,8 +27589,19 @@ type ParseConfigAdvancedOptions struct {
 	EmbedOcrInPdf *bool `json:"embedOcrInPdf,omitempty" url:"embedOcrInPdf,omitempty"`
 	// Options for returning raw OCR data in the response. Words and lines are independent opt-ins and both default to false.
 	ReturnOcr *ParseConfigAdvancedOptionsReturnOcr `json:"returnOcr,omitempty" url:"returnOcr,omitempty"`
-	// Whether to convert supported file types (images, Word documents, PowerPoint, Excel, HTML) to PDF before parsing. This can improve parsing quality for some file types and ensures spatial output with bounding boxes. Cannot be combined with `htmlSourceAnchors`.
+	// Whether to convert supported file types (images, Word documents, PowerPoint, Excel, HTML) to PDF before parsing. This can improve parsing quality for some file types and ensures spatial output with bounding boxes. Cannot be combined with `htmlSourceAnchors`. Takes precedence over `requireOnlyNative`.
 	AlwaysConvertToPdf *bool `json:"alwaysConvertToPdf,omitempty" url:"alwaysConvertToPdf,omitempty"`
+	// Office formats to parse natively from the source file instead of converting to PDF first. Word and PowerPoint files are converted to PDF by default.
+	//
+	// * `word`: `.docx`, `.docm`, `.dotx`, `.dotm`, `.doc`, and `.dot` files.
+	// * `powerpoint`: `.pptx` and `.ppt` files.
+	//
+	// Natively parsed blocks carry a `wordSource` or `presentationSource` object that points back into the source file, in place of `polygon` and `boundingBox`, and `output.metadata` includes a `word` or `presentation` object. Word comments are always returned; Word tracked changes are returned when `formattingDetection` includes `change_tracking`. With `returnOcr.words` or `returnOcr.lines`, word and line ranges are returned on each block's source object rather than under `output.ocr`.
+	//
+	// Ignored when `alwaysConvertToPdf` is `true`. Runs that set `pageRanges` on a natively parsed file fail with `INVALID_CONFIG_OPTIONS`. Other file types are unaffected.
+	//
+	// See [Native Word and PowerPoint parsing](https://docs.extend.ai/2026-02-09/parsing/response-format#native-word-and-powerpoint-parsing) for the response shape.
+	RequireOnlyNative []ParseConfigAdvancedOptionsRequireOnlyNativeItem `json:"requireOnlyNative,omitempty" url:"requireOnlyNative,omitempty"`
 	// HTML only. Whether to anchor each block to the byte range it came from in the uploaded file, returned as `source` on the block in place of `polygon`/`boundingBox`. Files must be UTF-8 or Windows-1252 encoded. Cannot be combined with `alwaysConvertToPdf`.
 	HTMLSourceAnchors *bool `json:"htmlSourceAnchors,omitempty" url:"htmlSourceAnchors,omitempty"`
 	// HTML only. Whether to include word-level source anchors under `output.source.nodes`, the text-format counterpart to `returnOcr.words`. Requires `htmlSourceAnchors`.
@@ -26932,6 +27722,13 @@ func (p *ParseConfigAdvancedOptions) GetAlwaysConvertToPdf() *bool {
 		return nil
 	}
 	return p.AlwaysConvertToPdf
+}
+
+func (p *ParseConfigAdvancedOptions) GetRequireOnlyNative() []ParseConfigAdvancedOptionsRequireOnlyNativeItem {
+	if p == nil {
+		return nil
+	}
+	return p.RequireOnlyNative
 }
 
 func (p *ParseConfigAdvancedOptions) GetHTMLSourceAnchors() *bool {
@@ -27074,6 +27871,13 @@ func (p *ParseConfigAdvancedOptions) SetReturnOcr(returnOcr *ParseConfigAdvanced
 func (p *ParseConfigAdvancedOptions) SetAlwaysConvertToPdf(alwaysConvertToPdf *bool) {
 	p.AlwaysConvertToPdf = alwaysConvertToPdf
 	p.require(parseConfigAdvancedOptionsFieldAlwaysConvertToPdf)
+}
+
+// SetRequireOnlyNative sets the RequireOnlyNative field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *ParseConfigAdvancedOptions) SetRequireOnlyNative(requireOnlyNative []ParseConfigAdvancedOptionsRequireOnlyNativeItem) {
+	p.RequireOnlyNative = requireOnlyNative
+	p.require(parseConfigAdvancedOptionsFieldRequireOnlyNative)
 }
 
 // SetHTMLSourceAnchors sets the HTMLSourceAnchors field and marks it as non-optional;
@@ -27317,6 +28121,28 @@ func NewParseConfigAdvancedOptionsImageConversionQualityFromString(s string) (Pa
 }
 
 func (p ParseConfigAdvancedOptionsImageConversionQuality) Ptr() *ParseConfigAdvancedOptionsImageConversionQuality {
+	return &p
+}
+
+type ParseConfigAdvancedOptionsRequireOnlyNativeItem string
+
+const (
+	ParseConfigAdvancedOptionsRequireOnlyNativeItemWord       ParseConfigAdvancedOptionsRequireOnlyNativeItem = "word"
+	ParseConfigAdvancedOptionsRequireOnlyNativeItemPowerpoint ParseConfigAdvancedOptionsRequireOnlyNativeItem = "powerpoint"
+)
+
+func NewParseConfigAdvancedOptionsRequireOnlyNativeItemFromString(s string) (ParseConfigAdvancedOptionsRequireOnlyNativeItem, error) {
+	switch s {
+	case "word":
+		return ParseConfigAdvancedOptionsRequireOnlyNativeItemWord, nil
+	case "powerpoint":
+		return ParseConfigAdvancedOptionsRequireOnlyNativeItemPowerpoint, nil
+	}
+	var t ParseConfigAdvancedOptionsRequireOnlyNativeItem
+	return "", fmt.Errorf("%s is not a valid %T", s, t)
+}
+
+func (p ParseConfigAdvancedOptionsRequireOnlyNativeItem) Ptr() *ParseConfigAdvancedOptionsRequireOnlyNativeItem {
 	return &p
 }
 
@@ -29000,6 +29826,7 @@ var (
 	parseRunFieldConfig         = big.NewInt(1 << 10)
 	parseRunFieldUsage          = big.NewInt(1 << 11)
 	parseRunFieldDataRetention  = big.NewInt(1 << 12)
+	parseRunFieldCacheHit       = big.NewInt(1 << 13)
 )
 
 // parseRunNullableFields maps the wire names of ParseRun's nullable fields (required or optional) to their field bits.
@@ -29084,6 +29911,9 @@ type ParseRun struct {
 	// **Availability:** Present when `status` is `"PROCESSED"`, the run was created after October 7, 2025, and the customer is on the current billing system.
 	Usage         *RunUsage           `json:"usage,omitempty" url:"usage,omitempty"`
 	DataRetention *DataRetentionState `json:"dataRetention,omitempty" url:"dataRetention,omitempty"`
+	// Whether this run reused cached parsed output. Read after the run completes.
+	// Cache hits consume zero parsing credits. This is false when output was not reused.
+	CacheHit bool `json:"cacheHit" url:"cacheHit"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
@@ -29182,6 +30012,13 @@ func (p *ParseRun) GetDataRetention() *DataRetentionState {
 		return nil
 	}
 	return p.DataRetention
+}
+
+func (p *ParseRun) GetCacheHit() bool {
+	if p == nil {
+		return false
+	}
+	return p.CacheHit
 }
 
 func (p *ParseRun) Object() string {
@@ -29293,6 +30130,13 @@ func (p *ParseRun) SetUsage(usage *RunUsage) {
 func (p *ParseRun) SetDataRetention(dataRetention *DataRetentionState) {
 	p.DataRetention = dataRetention
 	p.require(parseRunFieldDataRetention)
+}
+
+// SetCacheHit sets the CacheHit field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *ParseRun) SetCacheHit(cacheHit bool) {
+	p.CacheHit = cacheHit
+	p.require(parseRunFieldCacheHit)
 }
 
 func (p *ParseRun) UnmarshalJSON(data []byte) error {
@@ -29724,6 +30568,8 @@ var (
 	parseRunOutputMetadataFieldSourceEncoding   = big.NewInt(1 << 2)
 	parseRunOutputMetadataFieldPages            = big.NewInt(1 << 3)
 	parseRunOutputMetadataFieldLanguageDetected = big.NewInt(1 << 4)
+	parseRunOutputMetadataFieldWord             = big.NewInt(1 << 5)
+	parseRunOutputMetadataFieldPresentation     = big.NewInt(1 << 6)
 )
 
 // parseRunOutputMetadataNullableFields maps the wire names of ParseRunOutputMetadata's nullable fields (required or optional) to their field bits.
@@ -29748,6 +30594,10 @@ type ParseRunOutputMetadata struct {
 	//
 	// `null` when no reliable detection was possible because the document did not contain enough characters for the detector to reach a conclusion. This can happen on numeric-only documents such as ledgers or forms of bare amounts and dates. Omitted when the parse run completed before language detection was introduced.
 	LanguageDetected *ParseRunOutputMetadataLanguageDetected `json:"languageDetected,omitempty" url:"languageDetected,omitempty"`
+	// Document-level output from native Word parsing, including comments and tracked changes. Only set when a Word file is parsed natively with `advancedOptions.requireOnlyNative`.
+	Word *WordParseMetadata `json:"word,omitempty" url:"word,omitempty"`
+	// Document-level output from native PowerPoint parsing, including slides and comments. Only set when a PowerPoint file is parsed natively with `advancedOptions.requireOnlyNative`.
+	Presentation *PresentationParseMetadata `json:"presentation,omitempty" url:"presentation,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
@@ -29789,6 +30639,20 @@ func (p *ParseRunOutputMetadata) GetLanguageDetected() *ParseRunOutputMetadataLa
 		return nil
 	}
 	return p.LanguageDetected
+}
+
+func (p *ParseRunOutputMetadata) GetWord() *WordParseMetadata {
+	if p == nil {
+		return nil
+	}
+	return p.Word
+}
+
+func (p *ParseRunOutputMetadata) GetPresentation() *PresentationParseMetadata {
+	if p == nil {
+		return nil
+	}
+	return p.Presentation
 }
 
 func (p *ParseRunOutputMetadata) GetExtraProperties() map[string]interface{} {
@@ -29840,6 +30704,20 @@ func (p *ParseRunOutputMetadata) SetPages(pages []*ParseRunOutputMetadataPagesIt
 func (p *ParseRunOutputMetadata) SetLanguageDetected(languageDetected *ParseRunOutputMetadataLanguageDetected) {
 	p.LanguageDetected = languageDetected
 	p.require(parseRunOutputMetadataFieldLanguageDetected)
+}
+
+// SetWord sets the Word field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *ParseRunOutputMetadata) SetWord(word *WordParseMetadata) {
+	p.Word = word
+	p.require(parseRunOutputMetadataFieldWord)
+}
+
+// SetPresentation sets the Presentation field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *ParseRunOutputMetadata) SetPresentation(presentation *PresentationParseMetadata) {
+	p.Presentation = presentation
+	p.require(parseRunOutputMetadataFieldPresentation)
 }
 
 func (p *ParseRunOutputMetadata) UnmarshalJSON(data []byte) error {
@@ -31131,6 +32009,7 @@ var (
 	parseRunStatusFieldFailureMessage = big.NewInt(1 << 3)
 	parseRunStatusFieldMetadata       = big.NewInt(1 << 4)
 	parseRunStatusFieldDataRetention  = big.NewInt(1 << 5)
+	parseRunStatusFieldCacheHit       = big.NewInt(1 << 6)
 )
 
 // parseRunStatusNullableFields maps the wire names of ParseRunStatus's nullable fields (required or optional) to their field bits.
@@ -31165,6 +32044,9 @@ type ParseRunStatus struct {
 	// **Availability:** Present when metadata was provided during creation.
 	Metadata      *RunMetadata        `json:"metadata,omitempty" url:"metadata,omitempty"`
 	DataRetention *DataRetentionState `json:"dataRetention,omitempty" url:"dataRetention,omitempty"`
+	// Whether this run reused cached parsed output. Read after the run completes.
+	// Cache hits consume zero parsing credits. This is false when output was not reused.
+	CacheHit bool `json:"cacheHit" url:"cacheHit"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
@@ -31214,6 +32096,13 @@ func (p *ParseRunStatus) GetDataRetention() *DataRetentionState {
 		return nil
 	}
 	return p.DataRetention
+}
+
+func (p *ParseRunStatus) GetCacheHit() bool {
+	if p == nil {
+		return false
+	}
+	return p.CacheHit
 }
 
 func (p *ParseRunStatus) Object() string {
@@ -31276,6 +32165,13 @@ func (p *ParseRunStatus) SetMetadata(metadata *RunMetadata) {
 func (p *ParseRunStatus) SetDataRetention(dataRetention *DataRetentionState) {
 	p.DataRetention = dataRetention
 	p.require(parseRunStatusFieldDataRetention)
+}
+
+// SetCacheHit sets the CacheHit field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *ParseRunStatus) SetCacheHit(cacheHit bool) {
+	p.CacheHit = cacheHit
+	p.require(parseRunStatusFieldCacheHit)
 }
 
 func (p *ParseRunStatus) UnmarshalJSON(data []byte) error {
@@ -31701,6 +32597,1449 @@ func (p *Polygon) MarshalJSON() ([]byte, error) {
 }
 
 func (p *Polygon) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+var (
+	presentationBlockSourceFieldCurrentText = big.NewInt(1 << 0)
+	presentationBlockSourceFieldRefs        = big.NewInt(1 << 1)
+	presentationBlockSourceFieldWords       = big.NewInt(1 << 2)
+	presentationBlockSourceFieldLines       = big.NewInt(1 << 3)
+	presentationBlockSourceFieldDetails     = big.NewInt(1 << 4)
+)
+
+// Where a block came from in an uploaded PowerPoint file. Set on every block when the file is parsed natively with `advancedOptions.requireOnlyNative` including `powerpoint`.
+type PresentationBlockSource struct {
+	// The block's plain text, without markdown or HTML formatting. Set on paragraph blocks.
+	CurrentText *string `json:"currentText,omitempty" url:"currentText,omitempty"`
+	// The source nodes this block came from. A `table` block without cell blocks lists the refs of every node inside it; with `blockOptions.tables.cellBlocksEnabled`, each `table_cell` child carries its own.
+	Refs []*PresentationSourceRef `json:"refs" url:"refs"`
+	// The block's words as ranges in the source text. Only set when `advancedOptions.returnOcr.words` is enabled.
+	Words []*PresentationTextSpan `json:"words,omitempty" url:"words,omitempty"`
+	// The block's lines as ranges in the source text, split at the line breaks written in the file rather than where text wraps on a rendered slide. Only set when `advancedOptions.returnOcr.lines` is enabled.
+	Lines []*PresentationTextSpan `json:"lines,omitempty" url:"lines,omitempty"`
+	// Extra source information about the block.
+	Details *PresentationBlockSourceDetails `json:"details" url:"details"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationBlockSource) GetCurrentText() *string {
+	if p == nil {
+		return nil
+	}
+	return p.CurrentText
+}
+
+func (p *PresentationBlockSource) GetRefs() []*PresentationSourceRef {
+	if p == nil {
+		return nil
+	}
+	return p.Refs
+}
+
+func (p *PresentationBlockSource) GetWords() []*PresentationTextSpan {
+	if p == nil {
+		return nil
+	}
+	return p.Words
+}
+
+func (p *PresentationBlockSource) GetLines() []*PresentationTextSpan {
+	if p == nil {
+		return nil
+	}
+	return p.Lines
+}
+
+func (p *PresentationBlockSource) GetDetails() *PresentationBlockSourceDetails {
+	if p == nil {
+		return nil
+	}
+	return p.Details
+}
+
+func (p *PresentationBlockSource) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationBlockSource) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetCurrentText sets the CurrentText field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationBlockSource) SetCurrentText(currentText *string) {
+	p.CurrentText = currentText
+	p.require(presentationBlockSourceFieldCurrentText)
+}
+
+// SetRefs sets the Refs field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationBlockSource) SetRefs(refs []*PresentationSourceRef) {
+	p.Refs = refs
+	p.require(presentationBlockSourceFieldRefs)
+}
+
+// SetWords sets the Words field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationBlockSource) SetWords(words []*PresentationTextSpan) {
+	p.Words = words
+	p.require(presentationBlockSourceFieldWords)
+}
+
+// SetLines sets the Lines field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationBlockSource) SetLines(lines []*PresentationTextSpan) {
+	p.Lines = lines
+	p.require(presentationBlockSourceFieldLines)
+}
+
+// SetDetails sets the Details field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationBlockSource) SetDetails(details *PresentationBlockSourceDetails) {
+	p.Details = details
+	p.require(presentationBlockSourceFieldDetails)
+}
+
+func (p *PresentationBlockSource) UnmarshalJSON(data []byte) error {
+	type unmarshaler PresentationBlockSource
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*p = PresentationBlockSource(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *p)
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationBlockSource) MarshalJSON() ([]byte, error) {
+	type embed PresentationBlockSource
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*p),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationBlockSource) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+var (
+	presentationBlockSourceDetailsFieldImageURL          = big.NewInt(1 << 0)
+	presentationBlockSourceDetailsFieldPreviewImageURL   = big.NewInt(1 << 1)
+	presentationBlockSourceDetailsFieldEmbeddedImageURLs = big.NewInt(1 << 2)
+)
+
+// Extra source information about the block.
+type PresentationBlockSourceDetails struct {
+	// URL to the image embedded in the source file, for figure blocks.
+	ImageURL *string `json:"imageUrl,omitempty" url:"imageUrl,omitempty"`
+	// URL to a rendered preview of the embedded image, when browsers can't display it directly.
+	PreviewImageURL *string `json:"previewImageUrl,omitempty" url:"previewImageUrl,omitempty"`
+	// URLs to images nested inside a table or table cell.
+	EmbeddedImageURLs []string `json:"embeddedImageUrls,omitempty" url:"embeddedImageUrls,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationBlockSourceDetails) GetImageURL() *string {
+	if p == nil {
+		return nil
+	}
+	return p.ImageURL
+}
+
+func (p *PresentationBlockSourceDetails) GetPreviewImageURL() *string {
+	if p == nil {
+		return nil
+	}
+	return p.PreviewImageURL
+}
+
+func (p *PresentationBlockSourceDetails) GetEmbeddedImageURLs() []string {
+	if p == nil {
+		return nil
+	}
+	return p.EmbeddedImageURLs
+}
+
+func (p *PresentationBlockSourceDetails) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationBlockSourceDetails) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetImageURL sets the ImageURL field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationBlockSourceDetails) SetImageURL(imageURL *string) {
+	p.ImageURL = imageURL
+	p.require(presentationBlockSourceDetailsFieldImageURL)
+}
+
+// SetPreviewImageURL sets the PreviewImageURL field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationBlockSourceDetails) SetPreviewImageURL(previewImageURL *string) {
+	p.PreviewImageURL = previewImageURL
+	p.require(presentationBlockSourceDetailsFieldPreviewImageURL)
+}
+
+// SetEmbeddedImageURLs sets the EmbeddedImageURLs field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationBlockSourceDetails) SetEmbeddedImageURLs(embeddedImageURLs []string) {
+	p.EmbeddedImageURLs = embeddedImageURLs
+	p.require(presentationBlockSourceDetailsFieldEmbeddedImageURLs)
+}
+
+func (p *PresentationBlockSourceDetails) UnmarshalJSON(data []byte) error {
+	type unmarshaler PresentationBlockSourceDetails
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*p = PresentationBlockSourceDetails(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *p)
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationBlockSourceDetails) MarshalJSON() ([]byte, error) {
+	type embed PresentationBlockSourceDetails
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*p),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationBlockSourceDetails) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+var (
+	presentationCommentFieldID         = big.NewInt(1 << 0)
+	presentationCommentFieldText       = big.NewInt(1 << 1)
+	presentationCommentFieldAuthor     = big.NewInt(1 << 2)
+	presentationCommentFieldCreatedAt  = big.NewInt(1 << 3)
+	presentationCommentFieldSlideIndex = big.NewInt(1 << 4)
+	presentationCommentFieldReplies    = big.NewInt(1 << 5)
+)
+
+// A comment on a PowerPoint slide.
+type PresentationComment struct {
+	// The comment's ID in the source file.
+	ID string `json:"id" url:"id"`
+	// The comment's text.
+	Text string `json:"text" url:"text"`
+	// The comment author's name.
+	Author *string `json:"author,omitempty" url:"author,omitempty"`
+	// When the comment was made, as recorded in the file.
+	CreatedAt *string `json:"createdAt,omitempty" url:"createdAt,omitempty"`
+	// Zero-based index of the slide the comment is on.
+	SlideIndex int `json:"slideIndex" url:"slideIndex"`
+	// Replies to the comment.
+	Replies []*PresentationCommentReply `json:"replies,omitempty" url:"replies,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationComment) GetID() string {
+	if p == nil {
+		return ""
+	}
+	return p.ID
+}
+
+func (p *PresentationComment) GetText() string {
+	if p == nil {
+		return ""
+	}
+	return p.Text
+}
+
+func (p *PresentationComment) GetAuthor() *string {
+	if p == nil {
+		return nil
+	}
+	return p.Author
+}
+
+func (p *PresentationComment) GetCreatedAt() *string {
+	if p == nil {
+		return nil
+	}
+	return p.CreatedAt
+}
+
+func (p *PresentationComment) GetSlideIndex() int {
+	if p == nil {
+		return 0
+	}
+	return p.SlideIndex
+}
+
+func (p *PresentationComment) GetReplies() []*PresentationCommentReply {
+	if p == nil {
+		return nil
+	}
+	return p.Replies
+}
+
+func (p *PresentationComment) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationComment) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetID sets the ID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationComment) SetID(id string) {
+	p.ID = id
+	p.require(presentationCommentFieldID)
+}
+
+// SetText sets the Text field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationComment) SetText(text string) {
+	p.Text = text
+	p.require(presentationCommentFieldText)
+}
+
+// SetAuthor sets the Author field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationComment) SetAuthor(author *string) {
+	p.Author = author
+	p.require(presentationCommentFieldAuthor)
+}
+
+// SetCreatedAt sets the CreatedAt field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationComment) SetCreatedAt(createdAt *string) {
+	p.CreatedAt = createdAt
+	p.require(presentationCommentFieldCreatedAt)
+}
+
+// SetSlideIndex sets the SlideIndex field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationComment) SetSlideIndex(slideIndex int) {
+	p.SlideIndex = slideIndex
+	p.require(presentationCommentFieldSlideIndex)
+}
+
+// SetReplies sets the Replies field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationComment) SetReplies(replies []*PresentationCommentReply) {
+	p.Replies = replies
+	p.require(presentationCommentFieldReplies)
+}
+
+func (p *PresentationComment) UnmarshalJSON(data []byte) error {
+	type unmarshaler PresentationComment
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*p = PresentationComment(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *p)
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationComment) MarshalJSON() ([]byte, error) {
+	type embed PresentationComment
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*p),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationComment) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+var (
+	presentationCommentReplyFieldID        = big.NewInt(1 << 0)
+	presentationCommentReplyFieldText      = big.NewInt(1 << 1)
+	presentationCommentReplyFieldAuthor    = big.NewInt(1 << 2)
+	presentationCommentReplyFieldCreatedAt = big.NewInt(1 << 3)
+	presentationCommentReplyFieldReplies   = big.NewInt(1 << 4)
+)
+
+// A reply to a comment on a PowerPoint slide.
+type PresentationCommentReply struct {
+	// The reply's ID in the source file.
+	ID string `json:"id" url:"id"`
+	// The reply's text.
+	Text string `json:"text" url:"text"`
+	// The reply author's name.
+	Author *string `json:"author,omitempty" url:"author,omitempty"`
+	// When the reply was made, as recorded in the file.
+	CreatedAt *string `json:"createdAt,omitempty" url:"createdAt,omitempty"`
+	// Replies to this reply.
+	Replies []*PresentationCommentReply `json:"replies,omitempty" url:"replies,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationCommentReply) GetID() string {
+	if p == nil {
+		return ""
+	}
+	return p.ID
+}
+
+func (p *PresentationCommentReply) GetText() string {
+	if p == nil {
+		return ""
+	}
+	return p.Text
+}
+
+func (p *PresentationCommentReply) GetAuthor() *string {
+	if p == nil {
+		return nil
+	}
+	return p.Author
+}
+
+func (p *PresentationCommentReply) GetCreatedAt() *string {
+	if p == nil {
+		return nil
+	}
+	return p.CreatedAt
+}
+
+func (p *PresentationCommentReply) GetReplies() []*PresentationCommentReply {
+	if p == nil {
+		return nil
+	}
+	return p.Replies
+}
+
+func (p *PresentationCommentReply) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationCommentReply) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetID sets the ID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationCommentReply) SetID(id string) {
+	p.ID = id
+	p.require(presentationCommentReplyFieldID)
+}
+
+// SetText sets the Text field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationCommentReply) SetText(text string) {
+	p.Text = text
+	p.require(presentationCommentReplyFieldText)
+}
+
+// SetAuthor sets the Author field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationCommentReply) SetAuthor(author *string) {
+	p.Author = author
+	p.require(presentationCommentReplyFieldAuthor)
+}
+
+// SetCreatedAt sets the CreatedAt field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationCommentReply) SetCreatedAt(createdAt *string) {
+	p.CreatedAt = createdAt
+	p.require(presentationCommentReplyFieldCreatedAt)
+}
+
+// SetReplies sets the Replies field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationCommentReply) SetReplies(replies []*PresentationCommentReply) {
+	p.Replies = replies
+	p.require(presentationCommentReplyFieldReplies)
+}
+
+func (p *PresentationCommentReply) UnmarshalJSON(data []byte) error {
+	type unmarshaler PresentationCommentReply
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*p = PresentationCommentReply(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *p)
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationCommentReply) MarshalJSON() ([]byte, error) {
+	type embed PresentationCommentReply
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*p),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationCommentReply) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+var (
+	presentationParseMetadataFieldSlides   = big.NewInt(1 << 0)
+	presentationParseMetadataFieldComments = big.NewInt(1 << 1)
+	presentationParseMetadataFieldWarnings = big.NewInt(1 << 2)
+)
+
+// Document-level output from native PowerPoint parsing.
+type PresentationParseMetadata struct {
+	// Every slide in the presentation, in order. Blocks from a slide have a `metadata.page.number` of `slideIndex + 1`.
+	Slides []*PresentationSlide `json:"slides" url:"slides"`
+	// The presentation's comments. Omitted when it has none.
+	Comments []*PresentationComment `json:"comments,omitempty" url:"comments,omitempty"`
+	// Content the native parser could not fully represent.
+	Warnings []*PresentationWarning `json:"warnings" url:"warnings"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationParseMetadata) GetSlides() []*PresentationSlide {
+	if p == nil {
+		return nil
+	}
+	return p.Slides
+}
+
+func (p *PresentationParseMetadata) GetComments() []*PresentationComment {
+	if p == nil {
+		return nil
+	}
+	return p.Comments
+}
+
+func (p *PresentationParseMetadata) GetWarnings() []*PresentationWarning {
+	if p == nil {
+		return nil
+	}
+	return p.Warnings
+}
+
+func (p *PresentationParseMetadata) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationParseMetadata) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetSlides sets the Slides field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationParseMetadata) SetSlides(slides []*PresentationSlide) {
+	p.Slides = slides
+	p.require(presentationParseMetadataFieldSlides)
+}
+
+// SetComments sets the Comments field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationParseMetadata) SetComments(comments []*PresentationComment) {
+	p.Comments = comments
+	p.require(presentationParseMetadataFieldComments)
+}
+
+// SetWarnings sets the Warnings field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationParseMetadata) SetWarnings(warnings []*PresentationWarning) {
+	p.Warnings = warnings
+	p.require(presentationParseMetadataFieldWarnings)
+}
+
+func (p *PresentationParseMetadata) UnmarshalJSON(data []byte) error {
+	type unmarshaler PresentationParseMetadata
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*p = PresentationParseMetadata(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *p)
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationParseMetadata) MarshalJSON() ([]byte, error) {
+	type embed PresentationParseMetadata
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*p),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationParseMetadata) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+var (
+	presentationSlideFieldSlideIndex = big.NewInt(1 << 0)
+	presentationSlideFieldName       = big.NewInt(1 << 1)
+	presentationSlideFieldHidden     = big.NewInt(1 << 2)
+)
+
+// A slide in a PowerPoint presentation.
+type PresentationSlide struct {
+	// Zero-based index of the slide.
+	SlideIndex int `json:"slideIndex" url:"slideIndex"`
+	// The slide's name, when the file sets one.
+	Name *string `json:"name,omitempty" url:"name,omitempty"`
+	// Whether the slide is hidden in slideshows.
+	Hidden *bool `json:"hidden,omitempty" url:"hidden,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationSlide) GetSlideIndex() int {
+	if p == nil {
+		return 0
+	}
+	return p.SlideIndex
+}
+
+func (p *PresentationSlide) GetName() *string {
+	if p == nil {
+		return nil
+	}
+	return p.Name
+}
+
+func (p *PresentationSlide) GetHidden() *bool {
+	if p == nil {
+		return nil
+	}
+	return p.Hidden
+}
+
+func (p *PresentationSlide) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationSlide) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetSlideIndex sets the SlideIndex field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSlide) SetSlideIndex(slideIndex int) {
+	p.SlideIndex = slideIndex
+	p.require(presentationSlideFieldSlideIndex)
+}
+
+// SetName sets the Name field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSlide) SetName(name *string) {
+	p.Name = name
+	p.require(presentationSlideFieldName)
+}
+
+// SetHidden sets the Hidden field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSlide) SetHidden(hidden *bool) {
+	p.Hidden = hidden
+	p.require(presentationSlideFieldHidden)
+}
+
+func (p *PresentationSlide) UnmarshalJSON(data []byte) error {
+	type unmarshaler PresentationSlide
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*p = PresentationSlide(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *p)
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationSlide) MarshalJSON() ([]byte, error) {
+	type embed PresentationSlide
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*p),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationSlide) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+var (
+	presentationSourceRefFieldDocumentID     = big.NewInt(1 << 0)
+	presentationSourceRefFieldNodeID         = big.NewInt(1 << 1)
+	presentationSourceRefFieldPartName       = big.NewInt(1 << 2)
+	presentationSourceRefFieldStory          = big.NewInt(1 << 3)
+	presentationSourceRefFieldSlideIndex     = big.NewInt(1 << 4)
+	presentationSourceRefFieldSlideID        = big.NewInt(1 << 5)
+	presentationSourceRefFieldNodePath       = big.NewInt(1 << 6)
+	presentationSourceRefFieldSourceID       = big.NewInt(1 << 7)
+	presentationSourceRefFieldRowIndex       = big.NewInt(1 << 8)
+	presentationSourceRefFieldColumnIndex    = big.NewInt(1 << 9)
+	presentationSourceRefFieldParagraphIndex = big.NewInt(1 << 10)
+	presentationSourceRefFieldStart          = big.NewInt(1 << 11)
+	presentationSourceRefFieldEnd            = big.NewInt(1 << 12)
+)
+
+// A pointer to a node on a slide in an uploaded PowerPoint file, optionally narrowed to a range of its text.
+type PresentationSourceRef struct {
+	// Identifier of the parsed presentation. The same for every ref in a parse run.
+	DocumentID string `json:"documentId" url:"documentId"`
+	// Identifier of the source node, such as a shape, table, or paragraph. Stable within a parse run, so refs with the same `nodeId` point at the same node.
+	NodeID string `json:"nodeId" url:"nodeId"`
+	// The part of the PowerPoint package the node is stored in.
+	PartName *string `json:"partName,omitempty" url:"partName,omitempty"`
+	// Whether the node is on the slide itself or in its speaker notes.
+	Story PresentationSourceRefStory `json:"story" url:"story"`
+	// Zero-based index of the slide. Matches `slideIndex` in `output.metadata.presentation.slides`, and is one less than the block's `metadata.page.number`.
+	SlideIndex int `json:"slideIndex" url:"slideIndex"`
+	// Identifier of the slide.
+	SlideID string `json:"slideId" url:"slideId"`
+	// The node's position in the slide's shape tree, as a list of zero-based child indexes from the top level down.
+	NodePath []int `json:"nodePath" url:"nodePath"`
+	// The shape's ID in the source file, when it has one.
+	SourceID *string `json:"sourceId,omitempty" url:"sourceId,omitempty"`
+	// Zero-based row of the table cell the node is in, for text inside a table.
+	RowIndex *int `json:"rowIndex,omitempty" url:"rowIndex,omitempty"`
+	// Zero-based column of the table cell the node is in, for text inside a table.
+	ColumnIndex *int `json:"columnIndex,omitempty" url:"columnIndex,omitempty"`
+	// Zero-based index of the paragraph within its shape or table cell.
+	ParagraphIndex *int `json:"paragraphIndex,omitempty" url:"paragraphIndex,omitempty"`
+	// Start of the range in the node's text, inclusive, in UTF-16 code units. Omitted when the ref covers the whole node.
+	Start *int `json:"start,omitempty" url:"start,omitempty"`
+	// End of the range in the node's text, exclusive, in UTF-16 code units. Omitted when the ref covers the whole node.
+	End *int `json:"end,omitempty" url:"end,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+	offsetEncoding string
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationSourceRef) GetDocumentID() string {
+	if p == nil {
+		return ""
+	}
+	return p.DocumentID
+}
+
+func (p *PresentationSourceRef) GetNodeID() string {
+	if p == nil {
+		return ""
+	}
+	return p.NodeID
+}
+
+func (p *PresentationSourceRef) GetPartName() *string {
+	if p == nil {
+		return nil
+	}
+	return p.PartName
+}
+
+func (p *PresentationSourceRef) GetStory() PresentationSourceRefStory {
+	if p == nil {
+		return ""
+	}
+	return p.Story
+}
+
+func (p *PresentationSourceRef) GetSlideIndex() int {
+	if p == nil {
+		return 0
+	}
+	return p.SlideIndex
+}
+
+func (p *PresentationSourceRef) GetSlideID() string {
+	if p == nil {
+		return ""
+	}
+	return p.SlideID
+}
+
+func (p *PresentationSourceRef) GetNodePath() []int {
+	if p == nil {
+		return nil
+	}
+	return p.NodePath
+}
+
+func (p *PresentationSourceRef) GetSourceID() *string {
+	if p == nil {
+		return nil
+	}
+	return p.SourceID
+}
+
+func (p *PresentationSourceRef) GetRowIndex() *int {
+	if p == nil {
+		return nil
+	}
+	return p.RowIndex
+}
+
+func (p *PresentationSourceRef) GetColumnIndex() *int {
+	if p == nil {
+		return nil
+	}
+	return p.ColumnIndex
+}
+
+func (p *PresentationSourceRef) GetParagraphIndex() *int {
+	if p == nil {
+		return nil
+	}
+	return p.ParagraphIndex
+}
+
+func (p *PresentationSourceRef) GetStart() *int {
+	if p == nil {
+		return nil
+	}
+	return p.Start
+}
+
+func (p *PresentationSourceRef) GetEnd() *int {
+	if p == nil {
+		return nil
+	}
+	return p.End
+}
+
+func (p *PresentationSourceRef) OffsetEncoding() string {
+	return p.offsetEncoding
+}
+
+func (p *PresentationSourceRef) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationSourceRef) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetDocumentID sets the DocumentID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetDocumentID(documentID string) {
+	p.DocumentID = documentID
+	p.require(presentationSourceRefFieldDocumentID)
+}
+
+// SetNodeID sets the NodeID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetNodeID(nodeID string) {
+	p.NodeID = nodeID
+	p.require(presentationSourceRefFieldNodeID)
+}
+
+// SetPartName sets the PartName field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetPartName(partName *string) {
+	p.PartName = partName
+	p.require(presentationSourceRefFieldPartName)
+}
+
+// SetStory sets the Story field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetStory(story PresentationSourceRefStory) {
+	p.Story = story
+	p.require(presentationSourceRefFieldStory)
+}
+
+// SetSlideIndex sets the SlideIndex field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetSlideIndex(slideIndex int) {
+	p.SlideIndex = slideIndex
+	p.require(presentationSourceRefFieldSlideIndex)
+}
+
+// SetSlideID sets the SlideID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetSlideID(slideID string) {
+	p.SlideID = slideID
+	p.require(presentationSourceRefFieldSlideID)
+}
+
+// SetNodePath sets the NodePath field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetNodePath(nodePath []int) {
+	p.NodePath = nodePath
+	p.require(presentationSourceRefFieldNodePath)
+}
+
+// SetSourceID sets the SourceID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetSourceID(sourceID *string) {
+	p.SourceID = sourceID
+	p.require(presentationSourceRefFieldSourceID)
+}
+
+// SetRowIndex sets the RowIndex field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetRowIndex(rowIndex *int) {
+	p.RowIndex = rowIndex
+	p.require(presentationSourceRefFieldRowIndex)
+}
+
+// SetColumnIndex sets the ColumnIndex field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetColumnIndex(columnIndex *int) {
+	p.ColumnIndex = columnIndex
+	p.require(presentationSourceRefFieldColumnIndex)
+}
+
+// SetParagraphIndex sets the ParagraphIndex field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetParagraphIndex(paragraphIndex *int) {
+	p.ParagraphIndex = paragraphIndex
+	p.require(presentationSourceRefFieldParagraphIndex)
+}
+
+// SetStart sets the Start field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetStart(start *int) {
+	p.Start = start
+	p.require(presentationSourceRefFieldStart)
+}
+
+// SetEnd sets the End field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationSourceRef) SetEnd(end *int) {
+	p.End = end
+	p.require(presentationSourceRefFieldEnd)
+}
+
+func (p *PresentationSourceRef) UnmarshalJSON(data []byte) error {
+	type embed PresentationSourceRef
+	var unmarshaler = struct {
+		embed
+		OffsetEncoding string `json:"offsetEncoding"`
+	}{
+		embed: embed(*p),
+	}
+	if err := json.Unmarshal(data, &unmarshaler); err != nil {
+		return err
+	}
+	*p = PresentationSourceRef(unmarshaler.embed)
+	if unmarshaler.OffsetEncoding != "utf-16" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", p, "utf-16", unmarshaler.OffsetEncoding)
+	}
+	p.offsetEncoding = unmarshaler.OffsetEncoding
+	extraProperties, err := internal.ExtractExtraProperties(data, *p, "offsetEncoding")
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationSourceRef) MarshalJSON() ([]byte, error) {
+	type embed PresentationSourceRef
+	var marshaler = struct {
+		embed
+		OffsetEncoding string `json:"offsetEncoding"`
+	}{
+		embed:          embed(*p),
+		OffsetEncoding: "utf-16",
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationSourceRef) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+// Whether the node is on the slide itself or in its speaker notes.
+type PresentationSourceRefStory string
+
+const (
+	PresentationSourceRefStorySlide PresentationSourceRefStory = "slide"
+	PresentationSourceRefStoryNotes PresentationSourceRefStory = "notes"
+)
+
+func NewPresentationSourceRefStoryFromString(s string) (PresentationSourceRefStory, error) {
+	switch s {
+	case "slide":
+		return PresentationSourceRefStorySlide, nil
+	case "notes":
+		return PresentationSourceRefStoryNotes, nil
+	}
+	var t PresentationSourceRefStory
+	return "", fmt.Errorf("%s is not a valid %T", s, t)
+}
+
+func (p PresentationSourceRefStory) Ptr() *PresentationSourceRefStory {
+	return &p
+}
+
+var (
+	presentationTextSpanFieldContent   = big.NewInt(1 << 0)
+	presentationTextSpanFieldStart     = big.NewInt(1 << 1)
+	presentationTextSpanFieldEnd       = big.NewInt(1 << 2)
+	presentationTextSpanFieldSourceRef = big.NewInt(1 << 3)
+)
+
+// A range of text in a PowerPoint source node.
+type PresentationTextSpan struct {
+	// The text in this range.
+	Content string `json:"content" url:"content"`
+	// Start of the range in the source node's text, inclusive, in UTF-16 code units.
+	Start int `json:"start" url:"start"`
+	// End of the range in the source node's text, exclusive, in UTF-16 code units.
+	End int `json:"end" url:"end"`
+	// The node this range is in. Only set when it differs from the block's first entry in `refs`, such as text in another table cell or paragraph of the same block.
+	SourceRef *PresentationSourceRef `json:"sourceRef,omitempty" url:"sourceRef,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationTextSpan) GetContent() string {
+	if p == nil {
+		return ""
+	}
+	return p.Content
+}
+
+func (p *PresentationTextSpan) GetStart() int {
+	if p == nil {
+		return 0
+	}
+	return p.Start
+}
+
+func (p *PresentationTextSpan) GetEnd() int {
+	if p == nil {
+		return 0
+	}
+	return p.End
+}
+
+func (p *PresentationTextSpan) GetSourceRef() *PresentationSourceRef {
+	if p == nil {
+		return nil
+	}
+	return p.SourceRef
+}
+
+func (p *PresentationTextSpan) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationTextSpan) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetContent sets the Content field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationTextSpan) SetContent(content string) {
+	p.Content = content
+	p.require(presentationTextSpanFieldContent)
+}
+
+// SetStart sets the Start field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationTextSpan) SetStart(start int) {
+	p.Start = start
+	p.require(presentationTextSpanFieldStart)
+}
+
+// SetEnd sets the End field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationTextSpan) SetEnd(end int) {
+	p.End = end
+	p.require(presentationTextSpanFieldEnd)
+}
+
+// SetSourceRef sets the SourceRef field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationTextSpan) SetSourceRef(sourceRef *PresentationSourceRef) {
+	p.SourceRef = sourceRef
+	p.require(presentationTextSpanFieldSourceRef)
+}
+
+func (p *PresentationTextSpan) UnmarshalJSON(data []byte) error {
+	type unmarshaler PresentationTextSpan
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*p = PresentationTextSpan(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *p)
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationTextSpan) MarshalJSON() ([]byte, error) {
+	type embed PresentationTextSpan
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*p),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationTextSpan) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	if len(p.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(p.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(p); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", p)
+}
+
+var (
+	presentationWarningFieldCode       = big.NewInt(1 << 0)
+	presentationWarningFieldMessage    = big.NewInt(1 << 1)
+	presentationWarningFieldSlideIndex = big.NewInt(1 << 2)
+)
+
+// A note about content the native PowerPoint parser could not fully represent.
+type PresentationWarning struct {
+	// A machine-readable warning code.
+	Code string `json:"code" url:"code"`
+	// A human-readable description of the warning.
+	Message string `json:"message" url:"message"`
+	// Zero-based index of the slide the warning applies to. Omitted for warnings about the whole presentation.
+	SlideIndex *int `json:"slideIndex,omitempty" url:"slideIndex,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (p *PresentationWarning) GetCode() string {
+	if p == nil {
+		return ""
+	}
+	return p.Code
+}
+
+func (p *PresentationWarning) GetMessage() string {
+	if p == nil {
+		return ""
+	}
+	return p.Message
+}
+
+func (p *PresentationWarning) GetSlideIndex() *int {
+	if p == nil {
+		return nil
+	}
+	return p.SlideIndex
+}
+
+func (p *PresentationWarning) GetExtraProperties() map[string]interface{} {
+	if p == nil {
+		return nil
+	}
+	return p.extraProperties
+}
+
+func (p *PresentationWarning) require(field *big.Int) {
+	next := new(big.Int)
+	if p.explicitFields != nil {
+		next.Set(p.explicitFields)
+	}
+	next.Or(next, field)
+	p.explicitFields = next
+}
+
+// SetCode sets the Code field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationWarning) SetCode(code string) {
+	p.Code = code
+	p.require(presentationWarningFieldCode)
+}
+
+// SetMessage sets the Message field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationWarning) SetMessage(message string) {
+	p.Message = message
+	p.require(presentationWarningFieldMessage)
+}
+
+// SetSlideIndex sets the SlideIndex field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *PresentationWarning) SetSlideIndex(slideIndex *int) {
+	p.SlideIndex = slideIndex
+	p.require(presentationWarningFieldSlideIndex)
+}
+
+func (p *PresentationWarning) UnmarshalJSON(data []byte) error {
+	type unmarshaler PresentationWarning
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*p = PresentationWarning(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *p)
+	if err != nil {
+		return err
+	}
+	p.extraProperties = extraProperties
+	p.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (p *PresentationWarning) MarshalJSON() ([]byte, error) {
+	type embed PresentationWarning
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*p),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (p *PresentationWarning) String() string {
 	if p == nil {
 		return "<nil>"
 	}
@@ -33424,7 +35763,7 @@ var (
 
 // A single cost driver within a breakdown entry's credit total. The per-unit rate is `credits / quantity`. Certain charges, such as `agent_usage`, have a unit of `usd`
 type RunUsageBreakdownCharge struct {
-	// Identifier for the billable cost driver. Base charges use the processor and tier (e.g. `extraction_performance`, `extraction_light`, `parse_light`); add-ons use the feature code (e.g. `review_agent`, `large_array_max_context`, `extraction_schema_groups`, `priority_parsing`, `agentic_text_correction`, `advanced_excel_parsing`); `agent_usage` is an Operator overage for unusually high effort relative to document size.
+	// Identifier for the billable cost driver. Base charges use the processor and tier (e.g. `extraction_performance`, `extraction_light`, `parse_light`); add-ons use the feature code (e.g. `review_agent`, `large_array_max_context`, `extraction_schema_groups`, `agentic_text_correction`, `advanced_excel_parsing`); `agent_usage` is an Operator overage for unusually high effort relative to document size.
 	Product string `json:"product" url:"product"`
 	// The unit `quantity` is measured in. `page` for per-page charges, `cell` for advanced Excel parsing, `usd` for additional amounts billed such as Operator overages (`agent_usage`).
 	Unit RunUsageBreakdownChargeUnit `json:"unit" url:"unit"`
@@ -34026,6 +36365,7 @@ var (
 	splitAdvancedOptionsFieldPageRanges                        = big.NewInt(1 << 3)
 	splitAdvancedOptionsFieldPageOverlapEnabled                = big.NewInt(1 << 4)
 	splitAdvancedOptionsFieldStrictIdentifierModeEnabled       = big.NewInt(1 << 5)
+	splitAdvancedOptionsFieldConfidenceScoringEnabled          = big.NewInt(1 << 6)
 )
 
 type SplitAdvancedOptions struct {
@@ -34051,6 +36391,10 @@ type SplitAdvancedOptions struct {
 	//
 	// **Availability:** all `splitting_performance` versions and `splitting_light` >= 1.3.0
 	StrictIdentifierModeEnabled *bool `json:"strictIdentifierModeEnabled,omitempty" url:"strictIdentifierModeEnabled,omitempty"`
+	// When enabled, returns a `confidence` level (`"low"`, `"medium"`, or `"high"`) on each split in `output.splits`. Adds +0.25 credits per page.
+	//
+	// **Availability:** Supported on `splitting_performance` >= 1.6.2 and `splitting_light` >= 1.5.0. On other splitter versions, this setting has no effect and is not billed.
+	ConfidenceScoringEnabled *bool `json:"confidenceScoringEnabled,omitempty" url:"confidenceScoringEnabled,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
@@ -34099,6 +36443,13 @@ func (s *SplitAdvancedOptions) GetStrictIdentifierModeEnabled() *bool {
 		return nil
 	}
 	return s.StrictIdentifierModeEnabled
+}
+
+func (s *SplitAdvancedOptions) GetConfidenceScoringEnabled() *bool {
+	if s == nil {
+		return nil
+	}
+	return s.ConfidenceScoringEnabled
 }
 
 func (s *SplitAdvancedOptions) GetExtraProperties() map[string]interface{} {
@@ -34157,6 +36508,13 @@ func (s *SplitAdvancedOptions) SetPageOverlapEnabled(pageOverlapEnabled *bool) {
 func (s *SplitAdvancedOptions) SetStrictIdentifierModeEnabled(strictIdentifierModeEnabled *bool) {
 	s.StrictIdentifierModeEnabled = strictIdentifierModeEnabled
 	s.require(splitAdvancedOptionsFieldStrictIdentifierModeEnabled)
+}
+
+// SetConfidenceScoringEnabled sets the ConfidenceScoringEnabled field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (s *SplitAdvancedOptions) SetConfidenceScoringEnabled(confidenceScoringEnabled *bool) {
+	s.ConfidenceScoringEnabled = confidenceScoringEnabled
+	s.require(splitAdvancedOptionsFieldConfidenceScoringEnabled)
 }
 
 func (s *SplitAdvancedOptions) UnmarshalJSON(data []byte) error {
@@ -34394,6 +36752,32 @@ func (s *SplitClassification) String() string {
 
 // Array of split classifications that define the possible types of document sections. Must provide at least one classification. At least one classification must have the type `"other"`. Each classification item must have a unique id.
 type SplitClassifications = []*SplitClassification
+
+// Confidence level for a detected sub-document split (`"low"`, `"medium"`, or `"high"`). Present when `advancedOptions.confidenceScoringEnabled` is `true` on a supported splitter version (`splitting_performance` >= 1.6.2 and `splitting_light` >= 1.5.0).
+type SplitConfidence string
+
+const (
+	SplitConfidenceLow    SplitConfidence = "low"
+	SplitConfidenceMedium SplitConfidence = "medium"
+	SplitConfidenceHigh   SplitConfidence = "high"
+)
+
+func NewSplitConfidenceFromString(s string) (SplitConfidence, error) {
+	switch s {
+	case "low":
+		return SplitConfidenceLow, nil
+	case "medium":
+		return SplitConfidenceMedium, nil
+	case "high":
+		return SplitConfidenceHigh, nil
+	}
+	var t SplitConfidence
+	return "", fmt.Errorf("%s is not a valid %T", s, t)
+}
+
+func (s SplitConfidence) Ptr() *SplitConfidence {
+	return &s
+}
 
 var (
 	splitConfigFieldBaseProcessor        = big.NewInt(1 << 0)
@@ -34677,6 +37061,7 @@ var (
 	splitOutputSplitsItemFieldClassificationID = big.NewInt(1 << 6)
 	splitOutputSplitsItemFieldID               = big.NewInt(1 << 7)
 	splitOutputSplitsItemFieldFileID           = big.NewInt(1 << 8)
+	splitOutputSplitsItemFieldConfidence       = big.NewInt(1 << 9)
 )
 
 type SplitOutputSplitsItem struct {
@@ -34697,7 +37082,8 @@ type SplitOutputSplitsItem struct {
 	// Unique ID for this split
 	ID string `json:"id" url:"id"`
 	// File ID associated with this split
-	FileID string `json:"fileId" url:"fileId"`
+	FileID     string           `json:"fileId" url:"fileId"`
+	Confidence *SplitConfidence `json:"confidence,omitempty" url:"confidence,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
@@ -34767,6 +37153,13 @@ func (s *SplitOutputSplitsItem) GetFileID() string {
 		return ""
 	}
 	return s.FileID
+}
+
+func (s *SplitOutputSplitsItem) GetConfidence() *SplitConfidence {
+	if s == nil {
+		return nil
+	}
+	return s.Confidence
 }
 
 func (s *SplitOutputSplitsItem) GetExtraProperties() map[string]interface{} {
@@ -34846,6 +37239,13 @@ func (s *SplitOutputSplitsItem) SetID(id string) {
 func (s *SplitOutputSplitsItem) SetFileID(fileID string) {
 	s.FileID = fileID
 	s.require(splitOutputSplitsItemFieldFileID)
+}
+
+// SetConfidence sets the Confidence field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (s *SplitOutputSplitsItem) SetConfidence(confidence *SplitConfidence) {
+	s.Confidence = confidence
+	s.require(splitOutputSplitsItemFieldConfidence)
 }
 
 func (s *SplitOutputSplitsItem) UnmarshalJSON(data []byte) error {
@@ -37433,15 +39833,21 @@ func (s *SplitterVersionSummary) String() string {
 var (
 	tableCellDetailsFieldRowIndex      = big.NewInt(1 << 0)
 	tableCellDetailsFieldColumnIndex   = big.NewInt(1 << 1)
-	tableCellDetailsFieldCellReference = big.NewInt(1 << 2)
-	tableCellDetailsFieldFormula       = big.NewInt(1 << 3)
-	tableCellDetailsFieldFormatting    = big.NewInt(1 << 4)
+	tableCellDetailsFieldRowSpan       = big.NewInt(1 << 2)
+	tableCellDetailsFieldColumnSpan    = big.NewInt(1 << 3)
+	tableCellDetailsFieldCellReference = big.NewInt(1 << 4)
+	tableCellDetailsFieldFormula       = big.NewInt(1 << 5)
+	tableCellDetailsFieldFormatting    = big.NewInt(1 << 6)
 )
 
 // Details for table cell blocks
 type TableCellDetails struct {
 	RowIndex    int `json:"rowIndex" url:"rowIndex"`
 	ColumnIndex int `json:"columnIndex" url:"columnIndex"`
+	// The number of rows this cell spans. Set on cells from native Word and PowerPoint parsing.
+	RowSpan *int `json:"rowSpan,omitempty" url:"rowSpan,omitempty"`
+	// The number of columns this cell spans. Set on cells from native Word and PowerPoint parsing.
+	ColumnSpan *int `json:"columnSpan,omitempty" url:"columnSpan,omitempty"`
 	// Source spreadsheet cell or range in A1 notation, such as `B2` or `A1:C1` for a merged cell. Only set for Excel table cells when `advancedOptions.excelIncludeCellMetadata` is enabled.
 	CellReference *string `json:"cellReference,omitempty" url:"cellReference,omitempty"`
 	// Source spreadsheet formula text with a leading `=`, when the cell has a formula. Only set for Excel table cells when `advancedOptions.excelIncludeCellMetadata` is enabled.
@@ -37469,6 +39875,20 @@ func (t *TableCellDetails) GetColumnIndex() int {
 		return 0
 	}
 	return t.ColumnIndex
+}
+
+func (t *TableCellDetails) GetRowSpan() *int {
+	if t == nil {
+		return nil
+	}
+	return t.RowSpan
+}
+
+func (t *TableCellDetails) GetColumnSpan() *int {
+	if t == nil {
+		return nil
+	}
+	return t.ColumnSpan
 }
 
 func (t *TableCellDetails) GetCellReference() *string {
@@ -37524,6 +39944,20 @@ func (t *TableCellDetails) SetRowIndex(rowIndex int) {
 func (t *TableCellDetails) SetColumnIndex(columnIndex int) {
 	t.ColumnIndex = columnIndex
 	t.require(tableCellDetailsFieldColumnIndex)
+}
+
+// SetRowSpan sets the RowSpan field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (t *TableCellDetails) SetRowSpan(rowSpan *int) {
+	t.RowSpan = rowSpan
+	t.require(tableCellDetailsFieldRowSpan)
+}
+
+// SetColumnSpan sets the ColumnSpan field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (t *TableCellDetails) SetColumnSpan(columnSpan *int) {
+	t.ColumnSpan = columnSpan
+	t.require(tableCellDetailsFieldColumnSpan)
 }
 
 // SetCellReference sets the CellReference field and marks it as non-optional;
@@ -43998,6 +46432,1428 @@ func (w *WebhookResponseStepDefinition) MarshalJSON() ([]byte, error) {
 }
 
 func (w *WebhookResponseStepDefinition) String() string {
+	if w == nil {
+		return "<nil>"
+	}
+	if len(w.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(w.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(w); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", w)
+}
+
+var (
+	wordBlockSourceFieldCurrentText = big.NewInt(1 << 0)
+	wordBlockSourceFieldRefs        = big.NewInt(1 << 1)
+	wordBlockSourceFieldWords       = big.NewInt(1 << 2)
+	wordBlockSourceFieldLines       = big.NewInt(1 << 3)
+	wordBlockSourceFieldDetails     = big.NewInt(1 << 4)
+	wordBlockSourceFieldCommentIDs  = big.NewInt(1 << 5)
+	wordBlockSourceFieldRevisionIDs = big.NewInt(1 << 6)
+)
+
+// Where a block came from in an uploaded Word file. Set on every block when the file is parsed natively with `advancedOptions.requireOnlyNative` including `word`.
+type WordBlockSource struct {
+	// The block's plain text, without markdown or HTML formatting. Set on paragraph blocks.
+	CurrentText *string `json:"currentText,omitempty" url:"currentText,omitempty"`
+	// The source nodes this block came from. A `table` block without cell blocks lists the refs of every node inside it; with `blockOptions.tables.cellBlocksEnabled`, each `table_cell` child carries its own.
+	Refs []*WordSourceRef `json:"refs" url:"refs"`
+	// The block's words as ranges in the source text. Only set when `advancedOptions.returnOcr.words` is enabled.
+	Words []*WordTextSpan `json:"words,omitempty" url:"words,omitempty"`
+	// The block's lines as ranges in the source text, split at the line breaks written in the file rather than where text wraps on a rendered page. Only set on paragraph blocks when `advancedOptions.returnOcr.lines` is enabled.
+	Lines []*WordTextSpan `json:"lines,omitempty" url:"lines,omitempty"`
+	// Extra source information about the block.
+	Details *WordBlockSourceDetails `json:"details" url:"details"`
+	// The `id`s of the comments in `output.metadata.word.comments` anchored to this block.
+	CommentIDs []int `json:"commentIds,omitempty" url:"commentIds,omitempty"`
+	// The `id`s of the tracked changes in `output.metadata.word.revisions` that touch this block. Only set when `advancedOptions.formattingDetection` includes `change_tracking`.
+	RevisionIDs []string `json:"revisionIds,omitempty" url:"revisionIds,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (w *WordBlockSource) GetCurrentText() *string {
+	if w == nil {
+		return nil
+	}
+	return w.CurrentText
+}
+
+func (w *WordBlockSource) GetRefs() []*WordSourceRef {
+	if w == nil {
+		return nil
+	}
+	return w.Refs
+}
+
+func (w *WordBlockSource) GetWords() []*WordTextSpan {
+	if w == nil {
+		return nil
+	}
+	return w.Words
+}
+
+func (w *WordBlockSource) GetLines() []*WordTextSpan {
+	if w == nil {
+		return nil
+	}
+	return w.Lines
+}
+
+func (w *WordBlockSource) GetDetails() *WordBlockSourceDetails {
+	if w == nil {
+		return nil
+	}
+	return w.Details
+}
+
+func (w *WordBlockSource) GetCommentIDs() []int {
+	if w == nil {
+		return nil
+	}
+	return w.CommentIDs
+}
+
+func (w *WordBlockSource) GetRevisionIDs() []string {
+	if w == nil {
+		return nil
+	}
+	return w.RevisionIDs
+}
+
+func (w *WordBlockSource) GetExtraProperties() map[string]interface{} {
+	if w == nil {
+		return nil
+	}
+	return w.extraProperties
+}
+
+func (w *WordBlockSource) require(field *big.Int) {
+	next := new(big.Int)
+	if w.explicitFields != nil {
+		next.Set(w.explicitFields)
+	}
+	next.Or(next, field)
+	w.explicitFields = next
+}
+
+// SetCurrentText sets the CurrentText field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSource) SetCurrentText(currentText *string) {
+	w.CurrentText = currentText
+	w.require(wordBlockSourceFieldCurrentText)
+}
+
+// SetRefs sets the Refs field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSource) SetRefs(refs []*WordSourceRef) {
+	w.Refs = refs
+	w.require(wordBlockSourceFieldRefs)
+}
+
+// SetWords sets the Words field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSource) SetWords(words []*WordTextSpan) {
+	w.Words = words
+	w.require(wordBlockSourceFieldWords)
+}
+
+// SetLines sets the Lines field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSource) SetLines(lines []*WordTextSpan) {
+	w.Lines = lines
+	w.require(wordBlockSourceFieldLines)
+}
+
+// SetDetails sets the Details field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSource) SetDetails(details *WordBlockSourceDetails) {
+	w.Details = details
+	w.require(wordBlockSourceFieldDetails)
+}
+
+// SetCommentIDs sets the CommentIDs field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSource) SetCommentIDs(commentIDs []int) {
+	w.CommentIDs = commentIDs
+	w.require(wordBlockSourceFieldCommentIDs)
+}
+
+// SetRevisionIDs sets the RevisionIDs field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSource) SetRevisionIDs(revisionIDs []string) {
+	w.RevisionIDs = revisionIDs
+	w.require(wordBlockSourceFieldRevisionIDs)
+}
+
+func (w *WordBlockSource) UnmarshalJSON(data []byte) error {
+	type unmarshaler WordBlockSource
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*w = WordBlockSource(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *w)
+	if err != nil {
+		return err
+	}
+	w.extraProperties = extraProperties
+	w.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (w *WordBlockSource) MarshalJSON() ([]byte, error) {
+	type embed WordBlockSource
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*w),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, w.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (w *WordBlockSource) String() string {
+	if w == nil {
+		return "<nil>"
+	}
+	if len(w.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(w.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(w); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", w)
+}
+
+var (
+	wordBlockSourceDetailsFieldKind              = big.NewInt(1 << 0)
+	wordBlockSourceDetailsFieldImageURL          = big.NewInt(1 << 1)
+	wordBlockSourceDetailsFieldPreviewImageURL   = big.NewInt(1 << 2)
+	wordBlockSourceDetailsFieldEmbeddedImageURLs = big.NewInt(1 << 3)
+)
+
+// Extra source information about the block.
+type WordBlockSourceDetails struct {
+	// The kind of source node the block came from, such as `paragraph`.
+	Kind *string `json:"kind,omitempty" url:"kind,omitempty"`
+	// URL to the image embedded in the source file, for figure blocks.
+	ImageURL *string `json:"imageUrl,omitempty" url:"imageUrl,omitempty"`
+	// URL to a rendered preview of the embedded image, when browsers can't display it directly.
+	PreviewImageURL *string `json:"previewImageUrl,omitempty" url:"previewImageUrl,omitempty"`
+	// URLs to images nested inside a table or table cell.
+	EmbeddedImageURLs []string `json:"embeddedImageUrls,omitempty" url:"embeddedImageUrls,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (w *WordBlockSourceDetails) GetKind() *string {
+	if w == nil {
+		return nil
+	}
+	return w.Kind
+}
+
+func (w *WordBlockSourceDetails) GetImageURL() *string {
+	if w == nil {
+		return nil
+	}
+	return w.ImageURL
+}
+
+func (w *WordBlockSourceDetails) GetPreviewImageURL() *string {
+	if w == nil {
+		return nil
+	}
+	return w.PreviewImageURL
+}
+
+func (w *WordBlockSourceDetails) GetEmbeddedImageURLs() []string {
+	if w == nil {
+		return nil
+	}
+	return w.EmbeddedImageURLs
+}
+
+func (w *WordBlockSourceDetails) GetExtraProperties() map[string]interface{} {
+	if w == nil {
+		return nil
+	}
+	return w.extraProperties
+}
+
+func (w *WordBlockSourceDetails) require(field *big.Int) {
+	next := new(big.Int)
+	if w.explicitFields != nil {
+		next.Set(w.explicitFields)
+	}
+	next.Or(next, field)
+	w.explicitFields = next
+}
+
+// SetKind sets the Kind field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSourceDetails) SetKind(kind *string) {
+	w.Kind = kind
+	w.require(wordBlockSourceDetailsFieldKind)
+}
+
+// SetImageURL sets the ImageURL field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSourceDetails) SetImageURL(imageURL *string) {
+	w.ImageURL = imageURL
+	w.require(wordBlockSourceDetailsFieldImageURL)
+}
+
+// SetPreviewImageURL sets the PreviewImageURL field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSourceDetails) SetPreviewImageURL(previewImageURL *string) {
+	w.PreviewImageURL = previewImageURL
+	w.require(wordBlockSourceDetailsFieldPreviewImageURL)
+}
+
+// SetEmbeddedImageURLs sets the EmbeddedImageURLs field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordBlockSourceDetails) SetEmbeddedImageURLs(embeddedImageURLs []string) {
+	w.EmbeddedImageURLs = embeddedImageURLs
+	w.require(wordBlockSourceDetailsFieldEmbeddedImageURLs)
+}
+
+func (w *WordBlockSourceDetails) UnmarshalJSON(data []byte) error {
+	type unmarshaler WordBlockSourceDetails
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*w = WordBlockSourceDetails(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *w)
+	if err != nil {
+		return err
+	}
+	w.extraProperties = extraProperties
+	w.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (w *WordBlockSourceDetails) MarshalJSON() ([]byte, error) {
+	type embed WordBlockSourceDetails
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*w),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, w.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (w *WordBlockSourceDetails) String() string {
+	if w == nil {
+		return "<nil>"
+	}
+	if len(w.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(w.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(w); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", w)
+}
+
+var (
+	wordCommentFieldID       = big.NewInt(1 << 0)
+	wordCommentFieldAuthor   = big.NewInt(1 << 1)
+	wordCommentFieldInitials = big.NewInt(1 << 2)
+	wordCommentFieldDate     = big.NewInt(1 << 3)
+	wordCommentFieldParentID = big.NewInt(1 << 4)
+	wordCommentFieldResolved = big.NewInt(1 << 5)
+	wordCommentFieldBlockIDs = big.NewInt(1 << 6)
+	wordCommentFieldTargets  = big.NewInt(1 << 7)
+)
+
+// A comment in a Word document.
+type WordComment struct {
+	// The comment's ID in the source document. Referenced from `wordSource.commentIds` on the blocks it is anchored to.
+	ID int `json:"id" url:"id"`
+	// The comment author's name.
+	Author *string `json:"author,omitempty" url:"author,omitempty"`
+	// The comment author's initials.
+	Initials *string `json:"initials,omitempty" url:"initials,omitempty"`
+	// When the comment was made, as recorded in the document.
+	Date *string `json:"date,omitempty" url:"date,omitempty"`
+	// The `id` of the comment this one replies to.
+	ParentID *int `json:"parentId,omitempty" url:"parentId,omitempty"`
+	// Whether the comment thread is marked resolved.
+	Resolved *bool `json:"resolved,omitempty" url:"resolved,omitempty"`
+	// The `id`s of the blocks the comment is anchored to.
+	BlockIDs []string `json:"blockIds" url:"blockIds"`
+	// The ranges of text the comment is anchored to.
+	Targets []*WordReviewTarget `json:"targets" url:"targets"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (w *WordComment) GetID() int {
+	if w == nil {
+		return 0
+	}
+	return w.ID
+}
+
+func (w *WordComment) GetAuthor() *string {
+	if w == nil {
+		return nil
+	}
+	return w.Author
+}
+
+func (w *WordComment) GetInitials() *string {
+	if w == nil {
+		return nil
+	}
+	return w.Initials
+}
+
+func (w *WordComment) GetDate() *string {
+	if w == nil {
+		return nil
+	}
+	return w.Date
+}
+
+func (w *WordComment) GetParentID() *int {
+	if w == nil {
+		return nil
+	}
+	return w.ParentID
+}
+
+func (w *WordComment) GetResolved() *bool {
+	if w == nil {
+		return nil
+	}
+	return w.Resolved
+}
+
+func (w *WordComment) GetBlockIDs() []string {
+	if w == nil {
+		return nil
+	}
+	return w.BlockIDs
+}
+
+func (w *WordComment) GetTargets() []*WordReviewTarget {
+	if w == nil {
+		return nil
+	}
+	return w.Targets
+}
+
+func (w *WordComment) GetExtraProperties() map[string]interface{} {
+	if w == nil {
+		return nil
+	}
+	return w.extraProperties
+}
+
+func (w *WordComment) require(field *big.Int) {
+	next := new(big.Int)
+	if w.explicitFields != nil {
+		next.Set(w.explicitFields)
+	}
+	next.Or(next, field)
+	w.explicitFields = next
+}
+
+// SetID sets the ID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordComment) SetID(id int) {
+	w.ID = id
+	w.require(wordCommentFieldID)
+}
+
+// SetAuthor sets the Author field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordComment) SetAuthor(author *string) {
+	w.Author = author
+	w.require(wordCommentFieldAuthor)
+}
+
+// SetInitials sets the Initials field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordComment) SetInitials(initials *string) {
+	w.Initials = initials
+	w.require(wordCommentFieldInitials)
+}
+
+// SetDate sets the Date field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordComment) SetDate(date *string) {
+	w.Date = date
+	w.require(wordCommentFieldDate)
+}
+
+// SetParentID sets the ParentID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordComment) SetParentID(parentID *int) {
+	w.ParentID = parentID
+	w.require(wordCommentFieldParentID)
+}
+
+// SetResolved sets the Resolved field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordComment) SetResolved(resolved *bool) {
+	w.Resolved = resolved
+	w.require(wordCommentFieldResolved)
+}
+
+// SetBlockIDs sets the BlockIDs field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordComment) SetBlockIDs(blockIDs []string) {
+	w.BlockIDs = blockIDs
+	w.require(wordCommentFieldBlockIDs)
+}
+
+// SetTargets sets the Targets field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordComment) SetTargets(targets []*WordReviewTarget) {
+	w.Targets = targets
+	w.require(wordCommentFieldTargets)
+}
+
+func (w *WordComment) UnmarshalJSON(data []byte) error {
+	type unmarshaler WordComment
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*w = WordComment(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *w)
+	if err != nil {
+		return err
+	}
+	w.extraProperties = extraProperties
+	w.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (w *WordComment) MarshalJSON() ([]byte, error) {
+	type embed WordComment
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*w),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, w.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (w *WordComment) String() string {
+	if w == nil {
+		return "<nil>"
+	}
+	if len(w.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(w.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(w); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", w)
+}
+
+var (
+	wordParseMetadataFieldWarnings  = big.NewInt(1 << 0)
+	wordParseMetadataFieldComments  = big.NewInt(1 << 1)
+	wordParseMetadataFieldRevisions = big.NewInt(1 << 2)
+)
+
+// Document-level output from native Word parsing.
+type WordParseMetadata struct {
+	// Codes for content the native parser could not fully represent, such as an unsupported embedded asset.
+	Warnings []string `json:"warnings" url:"warnings"`
+	// The document's comments and replies, with the blocks each is anchored to. Omitted when the document has no comments.
+	Comments []*WordComment `json:"comments,omitempty" url:"comments,omitempty"`
+	// The document's tracked changes, with the blocks each touches. Only set when `advancedOptions.formattingDetection` includes `change_tracking`, and empty when the document has none.
+	Revisions []*WordRevision `json:"revisions,omitempty" url:"revisions,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+	pageNumbering  string
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (w *WordParseMetadata) GetWarnings() []string {
+	if w == nil {
+		return nil
+	}
+	return w.Warnings
+}
+
+func (w *WordParseMetadata) GetComments() []*WordComment {
+	if w == nil {
+		return nil
+	}
+	return w.Comments
+}
+
+func (w *WordParseMetadata) GetRevisions() []*WordRevision {
+	if w == nil {
+		return nil
+	}
+	return w.Revisions
+}
+
+func (w *WordParseMetadata) PageNumbering() string {
+	return w.pageNumbering
+}
+
+func (w *WordParseMetadata) GetExtraProperties() map[string]interface{} {
+	if w == nil {
+		return nil
+	}
+	return w.extraProperties
+}
+
+func (w *WordParseMetadata) require(field *big.Int) {
+	next := new(big.Int)
+	if w.explicitFields != nil {
+		next.Set(w.explicitFields)
+	}
+	next.Or(next, field)
+	w.explicitFields = next
+}
+
+// SetWarnings sets the Warnings field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordParseMetadata) SetWarnings(warnings []string) {
+	w.Warnings = warnings
+	w.require(wordParseMetadataFieldWarnings)
+}
+
+// SetComments sets the Comments field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordParseMetadata) SetComments(comments []*WordComment) {
+	w.Comments = comments
+	w.require(wordParseMetadataFieldComments)
+}
+
+// SetRevisions sets the Revisions field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordParseMetadata) SetRevisions(revisions []*WordRevision) {
+	w.Revisions = revisions
+	w.require(wordParseMetadataFieldRevisions)
+}
+
+func (w *WordParseMetadata) UnmarshalJSON(data []byte) error {
+	type embed WordParseMetadata
+	var unmarshaler = struct {
+		embed
+		PageNumbering string `json:"pageNumbering"`
+	}{
+		embed: embed(*w),
+	}
+	if err := json.Unmarshal(data, &unmarshaler); err != nil {
+		return err
+	}
+	*w = WordParseMetadata(unmarshaler.embed)
+	if unmarshaler.PageNumbering != "chunks" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", w, "chunks", unmarshaler.PageNumbering)
+	}
+	w.pageNumbering = unmarshaler.PageNumbering
+	extraProperties, err := internal.ExtractExtraProperties(data, *w, "pageNumbering")
+	if err != nil {
+		return err
+	}
+	w.extraProperties = extraProperties
+	w.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (w *WordParseMetadata) MarshalJSON() ([]byte, error) {
+	type embed WordParseMetadata
+	var marshaler = struct {
+		embed
+		PageNumbering string `json:"pageNumbering"`
+	}{
+		embed:         embed(*w),
+		PageNumbering: "chunks",
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, w.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (w *WordParseMetadata) String() string {
+	if w == nil {
+		return "<nil>"
+	}
+	if len(w.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(w.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(w); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", w)
+}
+
+var (
+	wordReviewTargetFieldBlockID     = big.NewInt(1 << 0)
+	wordReviewTargetFieldSourceStart = big.NewInt(1 << 1)
+	wordReviewTargetFieldSourceEnd   = big.NewInt(1 << 2)
+)
+
+// The output block a Word comment or tracked change applies to, and where in that block's source text.
+type WordReviewTarget struct {
+	// The `id` of the block.
+	BlockID string `json:"blockId" url:"blockId"`
+	// Start of the affected range, inclusive, in UTF-16 code units of the source paragraph's text. Omitted when the whole block is affected.
+	SourceStart *int `json:"sourceStart,omitempty" url:"sourceStart,omitempty"`
+	// End of the affected range, exclusive, in UTF-16 code units of the source paragraph's text. Omitted when the whole block is affected.
+	SourceEnd *int `json:"sourceEnd,omitempty" url:"sourceEnd,omitempty"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (w *WordReviewTarget) GetBlockID() string {
+	if w == nil {
+		return ""
+	}
+	return w.BlockID
+}
+
+func (w *WordReviewTarget) GetSourceStart() *int {
+	if w == nil {
+		return nil
+	}
+	return w.SourceStart
+}
+
+func (w *WordReviewTarget) GetSourceEnd() *int {
+	if w == nil {
+		return nil
+	}
+	return w.SourceEnd
+}
+
+func (w *WordReviewTarget) GetExtraProperties() map[string]interface{} {
+	if w == nil {
+		return nil
+	}
+	return w.extraProperties
+}
+
+func (w *WordReviewTarget) require(field *big.Int) {
+	next := new(big.Int)
+	if w.explicitFields != nil {
+		next.Set(w.explicitFields)
+	}
+	next.Or(next, field)
+	w.explicitFields = next
+}
+
+// SetBlockID sets the BlockID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordReviewTarget) SetBlockID(blockID string) {
+	w.BlockID = blockID
+	w.require(wordReviewTargetFieldBlockID)
+}
+
+// SetSourceStart sets the SourceStart field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordReviewTarget) SetSourceStart(sourceStart *int) {
+	w.SourceStart = sourceStart
+	w.require(wordReviewTargetFieldSourceStart)
+}
+
+// SetSourceEnd sets the SourceEnd field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordReviewTarget) SetSourceEnd(sourceEnd *int) {
+	w.SourceEnd = sourceEnd
+	w.require(wordReviewTargetFieldSourceEnd)
+}
+
+func (w *WordReviewTarget) UnmarshalJSON(data []byte) error {
+	type unmarshaler WordReviewTarget
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*w = WordReviewTarget(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *w)
+	if err != nil {
+		return err
+	}
+	w.extraProperties = extraProperties
+	w.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (w *WordReviewTarget) MarshalJSON() ([]byte, error) {
+	type embed WordReviewTarget
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*w),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, w.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (w *WordReviewTarget) String() string {
+	if w == nil {
+		return "<nil>"
+	}
+	if len(w.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(w.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(w); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", w)
+}
+
+var (
+	wordRevisionFieldID         = big.NewInt(1 << 0)
+	wordRevisionFieldKind       = big.NewInt(1 << 1)
+	wordRevisionFieldScope      = big.NewInt(1 << 2)
+	wordRevisionFieldAuthor     = big.NewInt(1 << 3)
+	wordRevisionFieldDate       = big.NewInt(1 << 4)
+	wordRevisionFieldMoveName   = big.NewInt(1 << 5)
+	wordRevisionFieldText       = big.NewInt(1 << 6)
+	wordRevisionFieldSourceRefs = big.NewInt(1 << 7)
+	wordRevisionFieldTargets    = big.NewInt(1 << 8)
+)
+
+// A tracked change in a Word document.
+type WordRevision struct {
+	// Identifier of the tracked change. Referenced from `wordSource.revisionIds` on the blocks it touches.
+	ID string `json:"id" url:"id"`
+	// What the change did:
+	//
+	// * `insertion`: Content was inserted.
+	// * `deletion`: Content was deleted.
+	// * `move_from`: Content was moved away from here. Paired with a `move_to` that has the same `moveName`.
+	// * `move_to`: Content was moved here. Paired with a `move_from` that has the same `moveName`.
+	// * `formatting`: Formatting was changed.
+	// * `cell_merge`: Table cells were merged or split.
+	Kind WordRevisionKind `json:"kind" url:"kind"`
+	// What the change applies to, such as a run of text, a whole paragraph, or a table row.
+	Scope WordRevisionScope `json:"scope" url:"scope"`
+	// The name of the person who made the change.
+	Author *string `json:"author,omitempty" url:"author,omitempty"`
+	// When the change was made, as recorded in the document.
+	Date *string `json:"date,omitempty" url:"date,omitempty"`
+	// Links the two halves of a move. Set on `move_from` and `move_to` changes.
+	MoveName *string `json:"moveName,omitempty" url:"moveName,omitempty"`
+	// The text that was inserted, deleted, or moved, when the change covers text.
+	Text *string `json:"text,omitempty" url:"text,omitempty"`
+	// Where the change is in the source file.
+	SourceRefs []*WordSourceRef `json:"sourceRefs" url:"sourceRefs"`
+	// The blocks the change touches, and the affected range of each.
+	Targets []*WordReviewTarget `json:"targets" url:"targets"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (w *WordRevision) GetID() string {
+	if w == nil {
+		return ""
+	}
+	return w.ID
+}
+
+func (w *WordRevision) GetKind() WordRevisionKind {
+	if w == nil {
+		return ""
+	}
+	return w.Kind
+}
+
+func (w *WordRevision) GetScope() WordRevisionScope {
+	if w == nil {
+		return ""
+	}
+	return w.Scope
+}
+
+func (w *WordRevision) GetAuthor() *string {
+	if w == nil {
+		return nil
+	}
+	return w.Author
+}
+
+func (w *WordRevision) GetDate() *string {
+	if w == nil {
+		return nil
+	}
+	return w.Date
+}
+
+func (w *WordRevision) GetMoveName() *string {
+	if w == nil {
+		return nil
+	}
+	return w.MoveName
+}
+
+func (w *WordRevision) GetText() *string {
+	if w == nil {
+		return nil
+	}
+	return w.Text
+}
+
+func (w *WordRevision) GetSourceRefs() []*WordSourceRef {
+	if w == nil {
+		return nil
+	}
+	return w.SourceRefs
+}
+
+func (w *WordRevision) GetTargets() []*WordReviewTarget {
+	if w == nil {
+		return nil
+	}
+	return w.Targets
+}
+
+func (w *WordRevision) GetExtraProperties() map[string]interface{} {
+	if w == nil {
+		return nil
+	}
+	return w.extraProperties
+}
+
+func (w *WordRevision) require(field *big.Int) {
+	next := new(big.Int)
+	if w.explicitFields != nil {
+		next.Set(w.explicitFields)
+	}
+	next.Or(next, field)
+	w.explicitFields = next
+}
+
+// SetID sets the ID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetID(id string) {
+	w.ID = id
+	w.require(wordRevisionFieldID)
+}
+
+// SetKind sets the Kind field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetKind(kind WordRevisionKind) {
+	w.Kind = kind
+	w.require(wordRevisionFieldKind)
+}
+
+// SetScope sets the Scope field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetScope(scope WordRevisionScope) {
+	w.Scope = scope
+	w.require(wordRevisionFieldScope)
+}
+
+// SetAuthor sets the Author field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetAuthor(author *string) {
+	w.Author = author
+	w.require(wordRevisionFieldAuthor)
+}
+
+// SetDate sets the Date field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetDate(date *string) {
+	w.Date = date
+	w.require(wordRevisionFieldDate)
+}
+
+// SetMoveName sets the MoveName field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetMoveName(moveName *string) {
+	w.MoveName = moveName
+	w.require(wordRevisionFieldMoveName)
+}
+
+// SetText sets the Text field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetText(text *string) {
+	w.Text = text
+	w.require(wordRevisionFieldText)
+}
+
+// SetSourceRefs sets the SourceRefs field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetSourceRefs(sourceRefs []*WordSourceRef) {
+	w.SourceRefs = sourceRefs
+	w.require(wordRevisionFieldSourceRefs)
+}
+
+// SetTargets sets the Targets field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordRevision) SetTargets(targets []*WordReviewTarget) {
+	w.Targets = targets
+	w.require(wordRevisionFieldTargets)
+}
+
+func (w *WordRevision) UnmarshalJSON(data []byte) error {
+	type unmarshaler WordRevision
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*w = WordRevision(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *w)
+	if err != nil {
+		return err
+	}
+	w.extraProperties = extraProperties
+	w.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (w *WordRevision) MarshalJSON() ([]byte, error) {
+	type embed WordRevision
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*w),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, w.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (w *WordRevision) String() string {
+	if w == nil {
+		return "<nil>"
+	}
+	if len(w.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(w.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(w); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", w)
+}
+
+// What the change did:
+//
+// * `insertion`: Content was inserted.
+// * `deletion`: Content was deleted.
+// * `move_from`: Content was moved away from here. Paired with a `move_to` that has the same `moveName`.
+// * `move_to`: Content was moved here. Paired with a `move_from` that has the same `moveName`.
+// * `formatting`: Formatting was changed.
+// * `cell_merge`: Table cells were merged or split.
+type WordRevisionKind string
+
+const (
+	WordRevisionKindInsertion  WordRevisionKind = "insertion"
+	WordRevisionKindDeletion   WordRevisionKind = "deletion"
+	WordRevisionKindMoveFrom   WordRevisionKind = "move_from"
+	WordRevisionKindMoveTo     WordRevisionKind = "move_to"
+	WordRevisionKindFormatting WordRevisionKind = "formatting"
+	WordRevisionKindCellMerge  WordRevisionKind = "cell_merge"
+)
+
+func NewWordRevisionKindFromString(s string) (WordRevisionKind, error) {
+	switch s {
+	case "insertion":
+		return WordRevisionKindInsertion, nil
+	case "deletion":
+		return WordRevisionKindDeletion, nil
+	case "move_from":
+		return WordRevisionKindMoveFrom, nil
+	case "move_to":
+		return WordRevisionKindMoveTo, nil
+	case "formatting":
+		return WordRevisionKindFormatting, nil
+	case "cell_merge":
+		return WordRevisionKindCellMerge, nil
+	}
+	var t WordRevisionKind
+	return "", fmt.Errorf("%s is not a valid %T", s, t)
+}
+
+func (w WordRevisionKind) Ptr() *WordRevisionKind {
+	return &w
+}
+
+// What the change applies to, such as a run of text, a whole paragraph, or a table row.
+type WordRevisionScope string
+
+const (
+	WordRevisionScopeText          WordRevisionScope = "text"
+	WordRevisionScopeParagraphMark WordRevisionScope = "paragraph_mark"
+	WordRevisionScopeParagraph     WordRevisionScope = "paragraph"
+	WordRevisionScopeSection       WordRevisionScope = "section"
+	WordRevisionScopeTable         WordRevisionScope = "table"
+	WordRevisionScopeTableGrid     WordRevisionScope = "table_grid"
+	WordRevisionScopeTableRow      WordRevisionScope = "table_row"
+	WordRevisionScopeTableCell     WordRevisionScope = "table_cell"
+)
+
+func NewWordRevisionScopeFromString(s string) (WordRevisionScope, error) {
+	switch s {
+	case "text":
+		return WordRevisionScopeText, nil
+	case "paragraph_mark":
+		return WordRevisionScopeParagraphMark, nil
+	case "paragraph":
+		return WordRevisionScopeParagraph, nil
+	case "section":
+		return WordRevisionScopeSection, nil
+	case "table":
+		return WordRevisionScopeTable, nil
+	case "table_grid":
+		return WordRevisionScopeTableGrid, nil
+	case "table_row":
+		return WordRevisionScopeTableRow, nil
+	case "table_cell":
+		return WordRevisionScopeTableCell, nil
+	}
+	var t WordRevisionScope
+	return "", fmt.Errorf("%s is not a valid %T", s, t)
+}
+
+func (w WordRevisionScope) Ptr() *WordRevisionScope {
+	return &w
+}
+
+var (
+	wordSourceRefFieldDocumentID     = big.NewInt(1 << 0)
+	wordSourceRefFieldNodeID         = big.NewInt(1 << 1)
+	wordSourceRefFieldPartName       = big.NewInt(1 << 2)
+	wordSourceRefFieldStory          = big.NewInt(1 << 3)
+	wordSourceRefFieldStart          = big.NewInt(1 << 4)
+	wordSourceRefFieldEnd            = big.NewInt(1 << 5)
+	wordSourceRefFieldOffsetEncoding = big.NewInt(1 << 6)
+)
+
+// A pointer to a node in an uploaded Word file, optionally narrowed to a range of its text.
+type WordSourceRef struct {
+	// Identifier of the parsed document. The same for every ref in a parse run.
+	DocumentID string `json:"documentId" url:"documentId"`
+	// Identifier of the source node, such as a paragraph, table, or image. Stable within a parse run, so refs with the same `nodeId` point at the same node.
+	NodeID string `json:"nodeId" url:"nodeId"`
+	// The part of the Word package the node is stored in.
+	PartName string `json:"partName" url:"partName"`
+	// The part of the document the node belongs to, such as `body`.
+	Story string `json:"story" url:"story"`
+	// Start of the range in the node's text, inclusive, measured in `offsetEncoding` units. Omitted when the ref covers the whole node.
+	Start *int `json:"start,omitempty" url:"start,omitempty"`
+	// End of the range in the node's text, exclusive, measured in `offsetEncoding` units. Omitted when the ref covers the whole node.
+	End *int `json:"end,omitempty" url:"end,omitempty"`
+	// The unit `start` and `end` are measured in. Currently always `utf-16`, matching JavaScript string indexes.
+	OffsetEncoding string `json:"offsetEncoding" url:"offsetEncoding"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (w *WordSourceRef) GetDocumentID() string {
+	if w == nil {
+		return ""
+	}
+	return w.DocumentID
+}
+
+func (w *WordSourceRef) GetNodeID() string {
+	if w == nil {
+		return ""
+	}
+	return w.NodeID
+}
+
+func (w *WordSourceRef) GetPartName() string {
+	if w == nil {
+		return ""
+	}
+	return w.PartName
+}
+
+func (w *WordSourceRef) GetStory() string {
+	if w == nil {
+		return ""
+	}
+	return w.Story
+}
+
+func (w *WordSourceRef) GetStart() *int {
+	if w == nil {
+		return nil
+	}
+	return w.Start
+}
+
+func (w *WordSourceRef) GetEnd() *int {
+	if w == nil {
+		return nil
+	}
+	return w.End
+}
+
+func (w *WordSourceRef) GetOffsetEncoding() string {
+	if w == nil {
+		return ""
+	}
+	return w.OffsetEncoding
+}
+
+func (w *WordSourceRef) GetExtraProperties() map[string]interface{} {
+	if w == nil {
+		return nil
+	}
+	return w.extraProperties
+}
+
+func (w *WordSourceRef) require(field *big.Int) {
+	next := new(big.Int)
+	if w.explicitFields != nil {
+		next.Set(w.explicitFields)
+	}
+	next.Or(next, field)
+	w.explicitFields = next
+}
+
+// SetDocumentID sets the DocumentID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordSourceRef) SetDocumentID(documentID string) {
+	w.DocumentID = documentID
+	w.require(wordSourceRefFieldDocumentID)
+}
+
+// SetNodeID sets the NodeID field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordSourceRef) SetNodeID(nodeID string) {
+	w.NodeID = nodeID
+	w.require(wordSourceRefFieldNodeID)
+}
+
+// SetPartName sets the PartName field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordSourceRef) SetPartName(partName string) {
+	w.PartName = partName
+	w.require(wordSourceRefFieldPartName)
+}
+
+// SetStory sets the Story field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordSourceRef) SetStory(story string) {
+	w.Story = story
+	w.require(wordSourceRefFieldStory)
+}
+
+// SetStart sets the Start field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordSourceRef) SetStart(start *int) {
+	w.Start = start
+	w.require(wordSourceRefFieldStart)
+}
+
+// SetEnd sets the End field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordSourceRef) SetEnd(end *int) {
+	w.End = end
+	w.require(wordSourceRefFieldEnd)
+}
+
+// SetOffsetEncoding sets the OffsetEncoding field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordSourceRef) SetOffsetEncoding(offsetEncoding string) {
+	w.OffsetEncoding = offsetEncoding
+	w.require(wordSourceRefFieldOffsetEncoding)
+}
+
+func (w *WordSourceRef) UnmarshalJSON(data []byte) error {
+	type unmarshaler WordSourceRef
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*w = WordSourceRef(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *w)
+	if err != nil {
+		return err
+	}
+	w.extraProperties = extraProperties
+	w.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (w *WordSourceRef) MarshalJSON() ([]byte, error) {
+	type embed WordSourceRef
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*w),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, w.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (w *WordSourceRef) String() string {
+	if w == nil {
+		return "<nil>"
+	}
+	if len(w.rawJSON) > 0 {
+		if value, err := internal.StringifyJSON(w.rawJSON); err == nil {
+			return value
+		}
+	}
+	if value, err := internal.StringifyJSON(w); err == nil {
+		return value
+	}
+	return fmt.Sprintf("%#v", w)
+}
+
+var (
+	wordTextSpanFieldContent = big.NewInt(1 << 0)
+	wordTextSpanFieldStart   = big.NewInt(1 << 1)
+	wordTextSpanFieldEnd     = big.NewInt(1 << 2)
+)
+
+// A range of text in a Word source node.
+type WordTextSpan struct {
+	// The text in this range.
+	Content string `json:"content" url:"content"`
+	// Start of the range in the source node's text, inclusive, in UTF-16 code units.
+	Start int `json:"start" url:"start"`
+	// End of the range in the source node's text, exclusive, in UTF-16 code units.
+	End int `json:"end" url:"end"`
+
+	// Private bitmask of fields set to an explicit value and therefore not to be omitted
+	explicitFields *big.Int `json:"-" url:"-"`
+
+	extraProperties map[string]interface{}
+	rawJSON         json.RawMessage
+}
+
+func (w *WordTextSpan) GetContent() string {
+	if w == nil {
+		return ""
+	}
+	return w.Content
+}
+
+func (w *WordTextSpan) GetStart() int {
+	if w == nil {
+		return 0
+	}
+	return w.Start
+}
+
+func (w *WordTextSpan) GetEnd() int {
+	if w == nil {
+		return 0
+	}
+	return w.End
+}
+
+func (w *WordTextSpan) GetExtraProperties() map[string]interface{} {
+	if w == nil {
+		return nil
+	}
+	return w.extraProperties
+}
+
+func (w *WordTextSpan) require(field *big.Int) {
+	next := new(big.Int)
+	if w.explicitFields != nil {
+		next.Set(w.explicitFields)
+	}
+	next.Or(next, field)
+	w.explicitFields = next
+}
+
+// SetContent sets the Content field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordTextSpan) SetContent(content string) {
+	w.Content = content
+	w.require(wordTextSpanFieldContent)
+}
+
+// SetStart sets the Start field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordTextSpan) SetStart(start int) {
+	w.Start = start
+	w.require(wordTextSpanFieldStart)
+}
+
+// SetEnd sets the End field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (w *WordTextSpan) SetEnd(end int) {
+	w.End = end
+	w.require(wordTextSpanFieldEnd)
+}
+
+func (w *WordTextSpan) UnmarshalJSON(data []byte) error {
+	type unmarshaler WordTextSpan
+	var value unmarshaler
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*w = WordTextSpan(value)
+	extraProperties, err := internal.ExtractExtraProperties(data, *w)
+	if err != nil {
+		return err
+	}
+	w.extraProperties = extraProperties
+	w.rawJSON = json.RawMessage(data)
+	return nil
+}
+
+func (w *WordTextSpan) MarshalJSON() ([]byte, error) {
+	type embed WordTextSpan
+	var marshaler = struct {
+		embed
+	}{
+		embed: embed(*w),
+	}
+	explicitMarshaler := internal.HandleExplicitFields(marshaler, w.explicitFields)
+	return json.Marshal(explicitMarshaler)
+}
+
+func (w *WordTextSpan) String() string {
 	if w == nil {
 		return "<nil>"
 	}

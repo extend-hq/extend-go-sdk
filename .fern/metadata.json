@@ -1,5 +1,5 @@
 {
-  "cliVersion": "5.44.6",
+  "cliVersion": "5.216.0",
   "generatorName": "fernapi/fern-go-sdk",
   "generatorVersion": "1.70.16",
   "generatorConfig": {
@@ -13,10 +13,10 @@
     "alwaysSendRequiredProperties": true,
     "useReaderForBytesRequest": true
   },
-  "originGitCommit": "995eda423f1d9e04b175eeaeb070d3e7d57f587c",
+  "originGitCommit": "7decc4126527b957397a475935264a7ce2a2cc87",
   "originGitCommitIsDirty": false,
   "invokedBy": "ci",
-  "requestedVersion": "0.10.0",
+  "requestedVersion": "0.11.0",
   "ciProvider": "github",
-  "sdkVersion": "v0.10.0"
+  "sdkVersion": "v0.11.0"
 }
