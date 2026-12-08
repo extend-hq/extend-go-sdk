@@ -469,10 +469,10 @@ type ExtractRunSummary struct {
 	Edited bool `json:"edited" url:"edited"`
 	// The file that was processed. `null` for multifile runs (use `files` instead), and `null` when the file could not be accessed or processed (for example, a run that failed during file ingestion).
 	File *FileSummary `json:"file,omitempty" url:"file,omitempty"`
-	// The files that were processed, in the order they were submitted. Only populated for multifile runs (created with `package`).
+	// The files that were processed, in the order they were submitted. Only populated for multifile runs (created with `package`). Each entry carries the `pageRanges` that were applied to that file.
 	//
 	// For single-file runs, this is `null` — use `file` instead.
-	Files []*FileSummary `json:"files,omitempty" url:"files,omitempty"`
+	Files []*MultifileRunFileSummary `json:"files,omitempty" url:"files,omitempty"`
 	// The ID of the parse run that was used for this extract run.
 	//
 	// **Availability:** Present when a parse run was created.
@@ -564,7 +564,7 @@ func (e *ExtractRunSummary) GetFile() *FileSummary {
 	return e.File
 }
 
-func (e *ExtractRunSummary) GetFiles() []*FileSummary {
+func (e *ExtractRunSummary) GetFiles() []*MultifileRunFileSummary {
 	if e == nil {
 		return nil
 	}
@@ -698,7 +698,7 @@ func (e *ExtractRunSummary) SetFile(file *FileSummary) {
 
 // SetFiles sets the Files field and marks it as non-optional;
 // this prevents an empty or null value for this field from being omitted during serialization.
-func (e *ExtractRunSummary) SetFiles(files []*FileSummary) {
+func (e *ExtractRunSummary) SetFiles(files []*MultifileRunFileSummary) {
 	e.Files = files
 	e.require(extractRunSummaryFieldFiles)
 }

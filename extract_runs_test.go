@@ -1025,7 +1025,7 @@ func TestSettersExtractRunSummary(t *testing.T) {
 
 	t.Run("SetFiles", func(t *testing.T) {
 		obj := &ExtractRunSummary{}
-		var fernTestValueFiles []*FileSummary
+		var fernTestValueFiles []*MultifileRunFileSummary
 		obj.SetFiles(fernTestValueFiles)
 		assert.Equal(t, fernTestValueFiles, obj.Files)
 		assert.NotNil(t, obj.explicitFields)
@@ -1368,7 +1368,7 @@ func TestGettersExtractRunSummary(t *testing.T) {
 		t.Parallel()
 		// Arrange
 		obj := &ExtractRunSummary{}
-		var expected []*FileSummary
+		var expected []*MultifileRunFileSummary
 		obj.Files = expected
 
 		// Act & Assert
@@ -1849,7 +1849,7 @@ func TestSettersMarkExplicitExtractRunSummary(t *testing.T) {
 		t.Parallel()
 		// Arrange
 		obj := &ExtractRunSummary{}
-		var fernTestValueFiles []*FileSummary
+		var fernTestValueFiles []*MultifileRunFileSummary
 
 		// Act
 		obj.SetFiles(fernTestValueFiles)

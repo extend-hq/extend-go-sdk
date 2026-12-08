@@ -677,7 +677,6 @@ func (c *ClassifyStepRun) String() string {
 var (
 	classifyStepRunStepFieldID   = big.NewInt(1 << 0)
 	classifyStepRunStepFieldName = big.NewInt(1 << 1)
-	classifyStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type ClassifyStepRunStep struct {
@@ -691,12 +690,11 @@ type ClassifyStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"CLASSIFY"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -718,6 +716,10 @@ func (c *ClassifyStepRunStep) GetName() string {
 
 func (c *ClassifyStepRunStep) Object() string {
 	return c.object
+}
+
+func (c *ClassifyStepRunStep) Type() string {
+	return c.type_
 }
 
 func (c *ClassifyStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -750,18 +752,12 @@ func (c *ClassifyStepRunStep) SetName(name string) {
 	c.require(classifyStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (c *ClassifyStepRunStep) SetType(type_ *string) {
-	c.Type = type_
-	c.require(classifyStepRunStepFieldType)
-}
-
 func (c *ClassifyStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed ClassifyStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*c),
 	}
@@ -773,7 +769,11 @@ func (c *ClassifyStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", c, "workflow_step", unmarshaler.Object)
 	}
 	c.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *c, "object")
+	if unmarshaler.Type != "CLASSIFY" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", c, "CLASSIFY", unmarshaler.Type)
+	}
+	c.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *c, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -787,9 +787,11 @@ func (c *ClassifyStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*c),
 		Object: "workflow_step",
+		Type:   "CLASSIFY",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, c.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -1111,7 +1113,6 @@ func (c *ConditionalExtractStepRun) String() string {
 var (
 	conditionalExtractStepRunStepFieldID   = big.NewInt(1 << 0)
 	conditionalExtractStepRunStepFieldName = big.NewInt(1 << 1)
-	conditionalExtractStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type ConditionalExtractStepRunStep struct {
@@ -1125,12 +1126,11 @@ type ConditionalExtractStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"CONDITIONAL_EXTRACT"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -1152,6 +1152,10 @@ func (c *ConditionalExtractStepRunStep) GetName() string {
 
 func (c *ConditionalExtractStepRunStep) Object() string {
 	return c.object
+}
+
+func (c *ConditionalExtractStepRunStep) Type() string {
+	return c.type_
 }
 
 func (c *ConditionalExtractStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -1184,18 +1188,12 @@ func (c *ConditionalExtractStepRunStep) SetName(name string) {
 	c.require(conditionalExtractStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (c *ConditionalExtractStepRunStep) SetType(type_ *string) {
-	c.Type = type_
-	c.require(conditionalExtractStepRunStepFieldType)
-}
-
 func (c *ConditionalExtractStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed ConditionalExtractStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*c),
 	}
@@ -1207,7 +1205,11 @@ func (c *ConditionalExtractStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", c, "workflow_step", unmarshaler.Object)
 	}
 	c.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *c, "object")
+	if unmarshaler.Type != "CONDITIONAL_EXTRACT" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", c, "CONDITIONAL_EXTRACT", unmarshaler.Type)
+	}
+	c.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *c, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -1221,9 +1223,11 @@ func (c *ConditionalExtractStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*c),
 		Object: "workflow_step",
+		Type:   "CONDITIONAL_EXTRACT",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, c.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -1650,7 +1654,6 @@ func (e *ExternalDataValidationStepRun) String() string {
 var (
 	externalDataValidationStepRunStepFieldID   = big.NewInt(1 << 0)
 	externalDataValidationStepRunStepFieldName = big.NewInt(1 << 1)
-	externalDataValidationStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type ExternalDataValidationStepRunStep struct {
@@ -1664,12 +1667,11 @@ type ExternalDataValidationStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"EXTERNAL_DATA_VALIDATION"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -1691,6 +1693,10 @@ func (e *ExternalDataValidationStepRunStep) GetName() string {
 
 func (e *ExternalDataValidationStepRunStep) Object() string {
 	return e.object
+}
+
+func (e *ExternalDataValidationStepRunStep) Type() string {
+	return e.type_
 }
 
 func (e *ExternalDataValidationStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -1723,18 +1729,12 @@ func (e *ExternalDataValidationStepRunStep) SetName(name string) {
 	e.require(externalDataValidationStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (e *ExternalDataValidationStepRunStep) SetType(type_ *string) {
-	e.Type = type_
-	e.require(externalDataValidationStepRunStepFieldType)
-}
-
 func (e *ExternalDataValidationStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed ExternalDataValidationStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*e),
 	}
@@ -1746,7 +1746,11 @@ func (e *ExternalDataValidationStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", e, "workflow_step", unmarshaler.Object)
 	}
 	e.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *e, "object")
+	if unmarshaler.Type != "EXTERNAL_DATA_VALIDATION" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", e, "EXTERNAL_DATA_VALIDATION", unmarshaler.Type)
+	}
+	e.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *e, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -1760,9 +1764,11 @@ func (e *ExternalDataValidationStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*e),
 		Object: "workflow_step",
+		Type:   "EXTERNAL_DATA_VALIDATION",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, e.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -2084,7 +2090,6 @@ func (e *ExtractStepRun) String() string {
 var (
 	extractStepRunStepFieldID   = big.NewInt(1 << 0)
 	extractStepRunStepFieldName = big.NewInt(1 << 1)
-	extractStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type ExtractStepRunStep struct {
@@ -2098,12 +2103,11 @@ type ExtractStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"EXTRACT"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -2125,6 +2129,10 @@ func (e *ExtractStepRunStep) GetName() string {
 
 func (e *ExtractStepRunStep) Object() string {
 	return e.object
+}
+
+func (e *ExtractStepRunStep) Type() string {
+	return e.type_
 }
 
 func (e *ExtractStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -2157,18 +2165,12 @@ func (e *ExtractStepRunStep) SetName(name string) {
 	e.require(extractStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (e *ExtractStepRunStep) SetType(type_ *string) {
-	e.Type = type_
-	e.require(extractStepRunStepFieldType)
-}
-
 func (e *ExtractStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed ExtractStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*e),
 	}
@@ -2180,7 +2182,11 @@ func (e *ExtractStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", e, "workflow_step", unmarshaler.Object)
 	}
 	e.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *e, "object")
+	if unmarshaler.Type != "EXTRACT" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", e, "EXTRACT", unmarshaler.Type)
+	}
+	e.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *e, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -2194,9 +2200,11 @@ func (e *ExtractStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*e),
 		Object: "workflow_step",
+		Type:   "EXTRACT",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, e.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -2656,7 +2664,6 @@ func (m *MergeExtractStepRun) String() string {
 var (
 	mergeExtractStepRunStepFieldID   = big.NewInt(1 << 0)
 	mergeExtractStepRunStepFieldName = big.NewInt(1 << 1)
-	mergeExtractStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type MergeExtractStepRunStep struct {
@@ -2670,12 +2677,11 @@ type MergeExtractStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"MERGE_EXTRACT"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -2697,6 +2703,10 @@ func (m *MergeExtractStepRunStep) GetName() string {
 
 func (m *MergeExtractStepRunStep) Object() string {
 	return m.object
+}
+
+func (m *MergeExtractStepRunStep) Type() string {
+	return m.type_
 }
 
 func (m *MergeExtractStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -2729,18 +2739,12 @@ func (m *MergeExtractStepRunStep) SetName(name string) {
 	m.require(mergeExtractStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (m *MergeExtractStepRunStep) SetType(type_ *string) {
-	m.Type = type_
-	m.require(mergeExtractStepRunStepFieldType)
-}
-
 func (m *MergeExtractStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed MergeExtractStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*m),
 	}
@@ -2752,7 +2756,11 @@ func (m *MergeExtractStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", m, "workflow_step", unmarshaler.Object)
 	}
 	m.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *m, "object")
+	if unmarshaler.Type != "MERGE_EXTRACT" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", m, "MERGE_EXTRACT", unmarshaler.Type)
+	}
+	m.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *m, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -2766,9 +2774,11 @@ func (m *MergeExtractStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*m),
 		Object: "workflow_step",
+		Type:   "MERGE_EXTRACT",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, m.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -3090,7 +3100,6 @@ func (p *ParseStepRun) String() string {
 var (
 	parseStepRunStepFieldID   = big.NewInt(1 << 0)
 	parseStepRunStepFieldName = big.NewInt(1 << 1)
-	parseStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type ParseStepRunStep struct {
@@ -3104,12 +3113,11 @@ type ParseStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"PARSE"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -3131,6 +3139,10 @@ func (p *ParseStepRunStep) GetName() string {
 
 func (p *ParseStepRunStep) Object() string {
 	return p.object
+}
+
+func (p *ParseStepRunStep) Type() string {
+	return p.type_
 }
 
 func (p *ParseStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -3163,18 +3175,12 @@ func (p *ParseStepRunStep) SetName(name string) {
 	p.require(parseStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (p *ParseStepRunStep) SetType(type_ *string) {
-	p.Type = type_
-	p.require(parseStepRunStepFieldType)
-}
-
 func (p *ParseStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed ParseStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*p),
 	}
@@ -3186,7 +3192,11 @@ func (p *ParseStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", p, "workflow_step", unmarshaler.Object)
 	}
 	p.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *p, "object")
+	if unmarshaler.Type != "PARSE" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", p, "PARSE", unmarshaler.Type)
+	}
+	p.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *p, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -3200,9 +3210,11 @@ func (p *ParseStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*p),
 		Object: "workflow_step",
+		Type:   "PARSE",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, p.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -3813,7 +3825,6 @@ func (r *RouterStepRun) String() string {
 var (
 	routerStepRunStepFieldID   = big.NewInt(1 << 0)
 	routerStepRunStepFieldName = big.NewInt(1 << 1)
-	routerStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type RouterStepRunStep struct {
@@ -3827,12 +3838,11 @@ type RouterStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"ROUTER"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -3854,6 +3864,10 @@ func (r *RouterStepRunStep) GetName() string {
 
 func (r *RouterStepRunStep) Object() string {
 	return r.object
+}
+
+func (r *RouterStepRunStep) Type() string {
+	return r.type_
 }
 
 func (r *RouterStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -3886,18 +3900,12 @@ func (r *RouterStepRunStep) SetName(name string) {
 	r.require(routerStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (r *RouterStepRunStep) SetType(type_ *string) {
-	r.Type = type_
-	r.require(routerStepRunStepFieldType)
-}
-
 func (r *RouterStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed RouterStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*r),
 	}
@@ -3909,7 +3917,11 @@ func (r *RouterStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", r, "workflow_step", unmarshaler.Object)
 	}
 	r.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *r, "object")
+	if unmarshaler.Type != "ROUTER" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", r, "ROUTER", unmarshaler.Type)
+	}
+	r.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *r, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -3923,9 +3935,11 @@ func (r *RouterStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*r),
 		Object: "workflow_step",
+		Type:   "ROUTER",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, r.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -4451,7 +4465,6 @@ func (r *RuleValidationStepRun) String() string {
 var (
 	ruleValidationStepRunStepFieldID   = big.NewInt(1 << 0)
 	ruleValidationStepRunStepFieldName = big.NewInt(1 << 1)
-	ruleValidationStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type RuleValidationStepRunStep struct {
@@ -4465,12 +4478,11 @@ type RuleValidationStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"RULE_VALIDATION"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -4492,6 +4504,10 @@ func (r *RuleValidationStepRunStep) GetName() string {
 
 func (r *RuleValidationStepRunStep) Object() string {
 	return r.object
+}
+
+func (r *RuleValidationStepRunStep) Type() string {
+	return r.type_
 }
 
 func (r *RuleValidationStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -4524,18 +4540,12 @@ func (r *RuleValidationStepRunStep) SetName(name string) {
 	r.require(ruleValidationStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (r *RuleValidationStepRunStep) SetType(type_ *string) {
-	r.Type = type_
-	r.require(ruleValidationStepRunStepFieldType)
-}
-
 func (r *RuleValidationStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed RuleValidationStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*r),
 	}
@@ -4547,7 +4557,11 @@ func (r *RuleValidationStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", r, "workflow_step", unmarshaler.Object)
 	}
 	r.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *r, "object")
+	if unmarshaler.Type != "RULE_VALIDATION" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", r, "RULE_VALIDATION", unmarshaler.Type)
+	}
+	r.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *r, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -4561,9 +4575,11 @@ func (r *RuleValidationStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*r),
 		Object: "workflow_step",
+		Type:   "RULE_VALIDATION",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, r.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -4888,7 +4904,6 @@ func (s *SplitStepRun) String() string {
 var (
 	splitStepRunStepFieldID   = big.NewInt(1 << 0)
 	splitStepRunStepFieldName = big.NewInt(1 << 1)
-	splitStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type SplitStepRunStep struct {
@@ -4902,12 +4917,11 @@ type SplitStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"SPLIT"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -4929,6 +4943,10 @@ func (s *SplitStepRunStep) GetName() string {
 
 func (s *SplitStepRunStep) Object() string {
 	return s.object
+}
+
+func (s *SplitStepRunStep) Type() string {
+	return s.type_
 }
 
 func (s *SplitStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -4961,18 +4979,12 @@ func (s *SplitStepRunStep) SetName(name string) {
 	s.require(splitStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (s *SplitStepRunStep) SetType(type_ *string) {
-	s.Type = type_
-	s.require(splitStepRunStepFieldType)
-}
-
 func (s *SplitStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed SplitStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*s),
 	}
@@ -4984,7 +4996,11 @@ func (s *SplitStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", s, "workflow_step", unmarshaler.Object)
 	}
 	s.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *s, "object")
+	if unmarshaler.Type != "SPLIT" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", s, "SPLIT", unmarshaler.Type)
+	}
+	s.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *s, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -4998,9 +5014,11 @@ func (s *SplitStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*s),
 		Object: "workflow_step",
+		Type:   "SPLIT",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, s.explicitFields)
 	return json.Marshal(explicitMarshaler)
@@ -6025,7 +6043,6 @@ func (v *ValidationStepRun) String() string {
 var (
 	validationStepRunStepFieldID   = big.NewInt(1 << 0)
 	validationStepRunStepFieldName = big.NewInt(1 << 1)
-	validationStepRunStepFieldType = big.NewInt(1 << 2)
 )
 
 type ValidationStepRunStep struct {
@@ -6039,12 +6056,11 @@ type ValidationStepRunStep struct {
 	//
 	// Example: `"Validate Invoice Total"`
 	Name string `json:"name" url:"name"`
-	// The type of workflow step. Will always be `"VALIDATION"` for this step run type.
-	Type *string `json:"type,omitempty" url:"type,omitempty"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
 	object         string
+	type_          string
 
 	extraProperties map[string]interface{}
 	rawJSON         json.RawMessage
@@ -6066,6 +6082,10 @@ func (v *ValidationStepRunStep) GetName() string {
 
 func (v *ValidationStepRunStep) Object() string {
 	return v.object
+}
+
+func (v *ValidationStepRunStep) Type() string {
+	return v.type_
 }
 
 func (v *ValidationStepRunStep) GetExtraProperties() map[string]interface{} {
@@ -6098,18 +6118,12 @@ func (v *ValidationStepRunStep) SetName(name string) {
 	v.require(validationStepRunStepFieldName)
 }
 
-// SetType sets the Type field and marks it as non-optional;
-// this prevents an empty or null value for this field from being omitted during serialization.
-func (v *ValidationStepRunStep) SetType(type_ *string) {
-	v.Type = type_
-	v.require(validationStepRunStepFieldType)
-}
-
 func (v *ValidationStepRunStep) UnmarshalJSON(data []byte) error {
 	type embed ValidationStepRunStep
 	var unmarshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed: embed(*v),
 	}
@@ -6121,7 +6135,11 @@ func (v *ValidationStepRunStep) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", v, "workflow_step", unmarshaler.Object)
 	}
 	v.object = unmarshaler.Object
-	extraProperties, err := internal.ExtractExtraProperties(data, *v, "object")
+	if unmarshaler.Type != "VALIDATION" {
+		return fmt.Errorf("unexpected value for literal on type %T; expected %v got %v", v, "VALIDATION", unmarshaler.Type)
+	}
+	v.type_ = unmarshaler.Type
+	extraProperties, err := internal.ExtractExtraProperties(data, *v, "object", "type")
 	if err != nil {
 		return err
 	}
@@ -6135,9 +6153,11 @@ func (v *ValidationStepRunStep) MarshalJSON() ([]byte, error) {
 	var marshaler = struct {
 		embed
 		Object string `json:"object"`
+		Type   string `json:"type"`
 	}{
 		embed:  embed(*v),
 		Object: "workflow_step",
+		Type:   "VALIDATION",
 	}
 	explicitMarshaler := internal.HandleExplicitFields(marshaler, v.explicitFields)
 	return json.Marshal(explicitMarshaler)

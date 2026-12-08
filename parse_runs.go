@@ -410,6 +410,7 @@ var (
 	parseRunSummaryFieldDataRetention  = big.NewInt(1 << 9)
 	parseRunSummaryFieldCreatedAt      = big.NewInt(1 << 10)
 	parseRunSummaryFieldUpdatedAt      = big.NewInt(1 << 11)
+	parseRunSummaryFieldCacheHit       = big.NewInt(1 << 12)
 )
 
 // parseRunSummaryNullableFields maps the wire names of ParseRunSummary's nullable fields (required or optional) to their field bits.
@@ -484,6 +485,9 @@ type ParseRunSummary struct {
 	DataRetention *DataRetentionState `json:"dataRetention,omitempty" url:"dataRetention,omitempty"`
 	CreatedAt     CreatedAt           `json:"createdAt" url:"createdAt"`
 	UpdatedAt     UpdatedAt           `json:"updatedAt" url:"updatedAt"`
+	// Whether this run reused cached parsed output. Read after the run completes.
+	// Cache hits consume zero parsing credits. This is false when output was not reused.
+	CacheHit bool `json:"cacheHit" url:"cacheHit"`
 
 	// Private bitmask of fields set to an explicit value and therefore not to be omitted
 	explicitFields *big.Int `json:"-" url:"-"`
@@ -575,6 +579,13 @@ func (p *ParseRunSummary) GetUpdatedAt() UpdatedAt {
 		return time.Time{}
 	}
 	return p.UpdatedAt
+}
+
+func (p *ParseRunSummary) GetCacheHit() bool {
+	if p == nil {
+		return false
+	}
+	return p.CacheHit
 }
 
 func (p *ParseRunSummary) Object() string {
@@ -679,6 +690,13 @@ func (p *ParseRunSummary) SetCreatedAt(createdAt CreatedAt) {
 func (p *ParseRunSummary) SetUpdatedAt(updatedAt UpdatedAt) {
 	p.UpdatedAt = updatedAt
 	p.require(parseRunSummaryFieldUpdatedAt)
+}
+
+// SetCacheHit sets the CacheHit field and marks it as non-optional;
+// this prevents an empty or null value for this field from being omitted during serialization.
+func (p *ParseRunSummary) SetCacheHit(cacheHit bool) {
+	p.CacheHit = cacheHit
+	p.require(parseRunSummaryFieldCacheHit)
 }
 
 func (p *ParseRunSummary) UnmarshalJSON(data []byte) error {
